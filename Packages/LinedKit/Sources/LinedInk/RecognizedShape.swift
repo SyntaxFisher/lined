@@ -176,6 +176,23 @@ extension RecognizedShape {
         }
     }
 
+    /// Whether the shape is an ellipse as long as it is wide. A circle read back from a stroke has
+    /// semi-axes that differ by what the stroke's numbers leave of them.
+    public var isCircle: Bool {
+        guard case .ellipse(_, let semiAxes, _) = self else { return false }
+        return abs(semiAxes.width - semiAxes.height) <= 0.002 * max(semiAxes.width, semiAxes.height)
+    }
+
+    /// The shape moved as a whole.
+    public func moved(by offset: CGVector) -> RecognizedShape {
+        switch self {
+        case .polyline(let corners, let isClosed):
+            return .polyline(corners: corners.map { CGPoint(x: $0.x + offset.dx, y: $0.y + offset.dy) }, isClosed: isClosed)
+        case .ellipse(let center, let semiAxes, let rotation):
+            return .ellipse(center: CGPoint(x: center.x + offset.dx, y: center.y + offset.dy), semiAxes: semiAxes, rotation: rotation)
+        }
+    }
+
     /// The shape with one of its handles moved. A corner goes where it is moved to; an ellipse
     /// becomes as long or as wide as the handle is far from its middle, and a circle stays one.
     public func movingHandle(at index: Int, to point: CGPoint) -> RecognizedShape {
@@ -185,7 +202,7 @@ extension RecognizedShape {
             return .polyline(corners: corners, isClosed: isClosed)
         case .ellipse(let center, var semiAxes, let rotation):
             let reach = max(center.distance(to: point), 0.5)
-            if semiAxes.width == semiAxes.height {
+            if isCircle {
                 semiAxes = CGSize(width: reach, height: reach)
             } else if index.isMultiple(of: 2) {
                 semiAxes.width = reach

@@ -298,6 +298,27 @@ struct ShapeRecognizerTests {
         #expect(circle.movingHandle(at: 2, to: CGPoint(x: -35, y: 0)) == .ellipse(center: .zero, semiAxes: CGSize(width: 35, height: 35), rotation: 0))
     }
 
+    @Test func aCircleReadBackFromItsSplineGrowsEvenlyByAnyHandle() throws {
+        let circle = RecognizedShape.ellipse(center: CGPoint(x: 317.3, y: 911.7), semiAxes: CGSize(width: 43.21, height: 43.21), rotation: 0)
+        // A stroke keeps its points as single-precision numbers.
+        let stored = circle.splineControlPoints(spacing: 4).map { CGPoint(x: CGFloat(Float($0.x)), y: CGFloat(Float($0.y))) }
+        let read = try #require(RecognizedShape(splineControlPoints: stored))
+        #expect(read.isCircle)
+        for handle in 0..<4 {
+            let grown = read.movingHandle(at: handle, to: CGPoint(x: 317.3 + 60, y: 911.7 + 80))
+            guard case .ellipse(_, let semiAxes, _) = grown else { return }
+            #expect(semiAxes.width == semiAxes.height)
+            #expect(abs(semiAxes.width - 100) < 0.01)
+        }
+    }
+
+    @Test func movingAShapeMovesAllOfIt() {
+        let triangle = RecognizedShape.polyline(corners: [.zero, CGPoint(x: 20, y: 0), CGPoint(x: 0, y: 20)], isClosed: true)
+        #expect(triangle.moved(by: CGVector(dx: 5, dy: -3)).handles == [CGPoint(x: 5, y: -3), CGPoint(x: 25, y: -3), CGPoint(x: 5, y: 17)])
+        let ellipse = RecognizedShape.ellipse(center: .zero, semiAxes: CGSize(width: 40, height: 20), rotation: 0.3)
+        #expect(ellipse.moved(by: CGVector(dx: 5, dy: -3)) == .ellipse(center: CGPoint(x: 5, y: -3), semiAxes: CGSize(width: 40, height: 20), rotation: 0.3))
+    }
+
     @Test func theSplineOfAPolylineTurnsSharplyAtEveryCorner() {
         let shape = RecognizedShape.polyline(corners: [.zero, CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)], isClosed: true)
         let points = shape.splineControlPoints(spacing: 4)

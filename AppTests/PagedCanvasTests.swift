@@ -198,6 +198,12 @@ struct PagedCanvasTests {
         #expect(canvas.reports.count == 3)
         #expect(canvas.reports.last?.first?.before.count == 2)
         #expect(canvas.reports.last?.first?.after.count == 2)
+
+        let moved = try #require(canvas.canvas.drawing.strokes[0].shape)
+        canvas.view.moveShape(moved, by: CGVector(dx: 40, dy: -30))
+        try await canvas.settle()
+        #expect(canvas.canvas.drawing.strokes[0].shape == moved.moved(by: CGVector(dx: 40, dy: -30)))
+        #expect(canvas.reports.count == 4)
     }
 
     @Test func aShapeIsStillOneAfterItsPageStoredIt() async throws {

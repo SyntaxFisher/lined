@@ -158,7 +158,7 @@ final class PagedCanvasView: UIView {
         addSubview(eraserIndicator)
         shapeHandles.frame = bounds
         addSubview(shapeHandles)
-        wireShapeHandles()
+        canvas.addGestureRecognizer(shapeDragGesture)
 
         updateDeskColor()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.updateDeskColor() }
@@ -658,9 +658,10 @@ final class PagedCanvasView: UIView {
         canvas.drawingPolicy = .pencilOnly
         let writing = [UITouch.TouchType.pencil]
         #endif
-        for gesture in [eraserGesture, penHold, shapeTap] {
+        for gesture in [eraserGesture, penHold] {
             gesture.allowedTouchTypes = writing.map { NSNumber(value: $0.rawValue) }
         }
+        shapeTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
     }
 
     private func applyTool() {
@@ -706,8 +707,9 @@ final class PagedCanvasView: UIView {
     /// The shape that was tapped and shows its handles.
     private var editedShape: ShapeInHand?
     private var strokeCountAtToolBegin = 0
-    /// Where a shape was tapped, in document points. The tap leaves a dot in the ink there, at once
-    /// or a moment later, which is taken out again.
+    private var isChangingShape = false
+    /// Where a shape was tapped, in document points. In the Simulator, where a finger draws, the tap
+    /// leaves a dot in the ink there, at once or a moment later, which is taken out again.
     private var tapWithDot: CGPoint?
 
     private lazy var penHold = PenHoldGestureRecognizer(
@@ -781,13 +783,18 @@ final class PagedCanvasView: UIView {
         guard let index = drawing.strokes.lastIndex(where: { $0.id == shape.strokeID }) else { return nil }
         let stroke = PKStroke(shape.shape, ink: shape.ink, pointSize: shape.pointSize, pointSpacing: ShapeMetrics.pointSpacing)
         drawing.strokes[index] = stroke
+        isChangingShape = true
         canvas.drawing = drawing
+        isChangingShape = false
         return stroke.id
     }
 
-    /// A tap of the pen on the line of a shape shows the shape's handles; a tap elsewhere is a dot.
+    /// A tap of a finger on the line of a shape shows the shape's handles; a tap elsewhere puts
+    /// them away.
     @objc private func tapShape(_ tap: UITapGestureRecognizer) {
-        selectShape(at: tap.location(in: pagesView))
+        if !selectShape(at: tap.location(in: pagesView)) {
+            deselectShape()
+        }
     }
 
     /// Shows the handles of the topmost shape whose line passes `point`, in document points.
@@ -802,27 +809,32 @@ final class PagedCanvasView: UIView {
             .first { $0.1.distance(to: point) <= reach + $0.0.pointSizeInDrawing }
         guard let (stroke, shape) = hit else { return false }
 
+        #if targetEnvironment(simulator)
         // The tap's own stroke ends here if it has not yet, and is taken out if it has.
         canvas.drawingGestureRecognizer.isEnabled = false
         canvas.drawingGestureRecognizer.isEnabled = true
         tapWithDot = point
         discardTapDot()
+        #endif
         editedShape = ShapeInHand(shape: shape, strokeID: stroke.id, ink: stroke.ink, pointSize: stroke.pointSizeInDrawing)
         showShapeHandles()
         return true
     }
 
-    private func discardTapDot() {
-        guard let tap = tapWithDot else { return }
+    /// - Returns: Whether the ink's last stroke was the dot of a tap on a shape and is gone.
+    @discardableResult
+    private func discardTapDot() -> Bool {
+        guard let tap = tapWithDot else { return false }
         let strokes = canvas.drawing.strokes
         let reach = ShapeMetrics.tapReach / canvas.zoomScale
         guard strokes.count == strokeCountAtToolBegin + 1, let dot = strokes.last?.renderBounds,
               max(dot.width, dot.height) <= 2 * reach, dot.insetBy(dx: -reach, dy: -reach).contains(tap)
-        else { return }
+        else { return false }
         tapWithDot = nil
         let agrees = reportedInk
         replaceInk(with: Array(strokes.dropLast()))
         reportedInk = agrees
+        return true
     }
 
     private func deselectShape() {
@@ -838,29 +850,87 @@ final class PagedCanvasView: UIView {
         shapeHandles.show(editedShape.shape.handles.map { pagesView.convert($0, to: shapeHandles) })
     }
 
-    private func wireShapeHandles() {
-        shapeHandles.onDragBegin = { [weak self] in
-            guard let self else { return }
+    /// What a finger that drags the tapped shape has hold of.
+    private enum ShapeDrag {
+        /// A knob, with how far its middle is from the finger.
+        case knob(index: Int, offset: CGPoint)
+        /// The line of the shape, with the shape as it was when the drag began.
+        case line(RecognizedShape)
+    }
+
+    private var shapeDrag: ShapeDrag?
+
+    /// A finger on a knob of the tapped shape changes the shape, and a finger on its line moves it.
+    /// The gesture takes the finger as it lands there, before the canvas scrolls with it.
+    private lazy var shapeDragGesture: SingleTouchGestureRecognizer = {
+        let drag = SingleTouchGestureRecognizer(target: self, action: #selector(dragShape(_:)))
+        drag.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        drag.delegate = self
+        return drag
+    }()
+
+    /// Where the finger that drags the tapped shape landed, in the handles' view.
+    private var shapeDragStart = CGPoint.zero
+
+    private func isOnTappedShape(_ place: CGPoint) -> Bool {
+        guard let editedShape else { return false }
+        let reach = ShapeMetrics.tapReach / canvas.zoomScale
+        return shapeHandles.knob(near: place) != nil
+            || editedShape.shape.distance(to: shapeHandles.convert(place, to: pagesView)) <= reach
+    }
+
+    @objc private func dragShape(_ gesture: SingleTouchGestureRecognizer) {
+        let location = gesture.location(in: shapeHandles)
+        switch gesture.state {
+        case .began:
+            guard let editedShape else { return }
+            shapeDragStart = location
+            if let knob = shapeHandles.knob(near: location) {
+                shapeDrag = .knob(index: knob.index, offset: CGPoint(x: knob.center.x - location.x, y: knob.center.y - location.y))
+            } else {
+                shapeDrag = .line(editedShape.shape)
+            }
             // What was drawn before is a step of its own.
-            self.reportPendingInk()
-            self.isToolInUse = true
-            self.inkSettling?.cancel()
-            self.inkSettling = nil
-        }
-        shapeHandles.onDrag = { [weak self] index, place in
-            guard let self else { return }
-            self.moveShapeHandle(at: index, to: self.shapeHandles.convert(place, to: self.pagesView))
-        }
-        shapeHandles.onDragEnd = { [weak self] in
-            self?.isToolInUse = false
-            self?.settleInk()
+            reportPendingInk()
+            isToolInUse = true
+            inkSettling?.cancel()
+            inkSettling = nil
+        case .changed:
+            switch shapeDrag {
+            case .knob(let index, let offset):
+                let place = CGPoint(x: location.x + offset.x, y: location.y + offset.y)
+                moveShapeHandle(at: index, to: shapeHandles.convert(place, to: pagesView))
+            case .line(let shape):
+                let zoom = canvas.zoomScale
+                moveShape(shape, by: CGVector(dx: (location.x - shapeDragStart.x) / zoom, dy: (location.y - shapeDragStart.y) / zoom))
+            case nil:
+                break
+            }
+        default:
+            canvas.drawingGestureRecognizer.isEnabled = tools.tool != .eraser
+            guard shapeDrag != nil else { return }
+            shapeDrag = nil
+            isToolInUse = false
+            settleInk()
         }
     }
 
     /// Moves a handle of the tapped shape to `point`, in document points.
     func moveShapeHandle(at index: Int, to point: CGPoint) {
-        guard var edited = editedShape else { return }
-        edited.shape = edited.shape.movingHandle(at: index, to: point)
+        guard let edited = editedShape else { return }
+        change(edited, to: edited.shape.movingHandle(at: index, to: point))
+    }
+
+    /// Puts the tapped shape where `shape`, as it was when a finger began to move it, comes to lie
+    /// when moved by `offset` in document points.
+    func moveShape(_ shape: RecognizedShape, by offset: CGVector) {
+        guard let edited = editedShape else { return }
+        change(edited, to: shape.moved(by: offset))
+    }
+
+    private func change(_ edited: ShapeInHand, to shape: RecognizedShape) {
+        var edited = edited
+        edited.shape = shape
         guard let strokeID = draw(edited) else {
             deselectShape()
             return
@@ -876,8 +946,8 @@ final class PagedCanvasView: UIView {
 
     /// The eraser cuts what it touches out of the strokes, across their whole width, where PencilKit's
     /// erasers would take whole strokes or leave slivers of a line beside the eraser's path.
-    private lazy var eraserGesture: EraserGestureRecognizer = {
-        let gesture = EraserGestureRecognizer(target: self, action: #selector(followEraser(_:)))
+    private lazy var eraserGesture: SingleTouchGestureRecognizer = {
+        let gesture = SingleTouchGestureRecognizer(target: self, action: #selector(followEraser(_:)))
         gesture.delegate = self
         return gesture
     }()
@@ -888,7 +958,7 @@ final class PagedCanvasView: UIView {
     private var inkEraser: InkEraser?
     private let strokePoints = StrokePoints()
 
-    @objc private func followEraser(_ gesture: EraserGestureRecognizer) {
+    @objc private func followEraser(_ gesture: SingleTouchGestureRecognizer) {
         switch gesture.state {
         case .began, .changed:
             if gesture.state == .began {
@@ -1037,7 +1107,6 @@ extension PagedCanvasView: PagedCanvasControlling {
 
 extension PagedCanvasView: PKCanvasViewDelegate {
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
-        deselectShape()
         strokeCountAtToolBegin = canvasView.drawing.strokes.count
         isToolInUse = true
         inkSettling?.cancel()
@@ -1057,8 +1126,11 @@ extension PagedCanvasView: PKCanvasViewDelegate {
     /// and what it did is one step to undo; a stroke may have to be split at the edge of its page
     /// before it is reported; and while the writing goes on, nothing is to hold it up.
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        guard !isReplacingInk else { return }
-        discardTapDot()
+        guard !isReplacingInk, !discardTapDot() else { return }
+        // Ink that changes by anything but the handles of the tapped shape puts the handles away.
+        if !isChangingShape {
+            deselectShape()
+        }
         // Only the pen leaves the ink beneath its strokes as it was.
         if !(canvasView.tool is PKInkingTool) {
             reportedInk = nil
@@ -1146,6 +1218,14 @@ private final class InkCanvasView: PKCanvasView {
 }
 
 extension PagedCanvasView: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === shapeDragGesture else { return true }
+        guard isOnTappedShape(touch.location(in: shapeHandles)) else { return false }
+        // Where a finger draws, as in the Simulator, it must not draw while it drags the shape.
+        canvas.drawingGestureRecognizer.isEnabled = false
+        return true
+    }
+
     /// The eraser lets the canvas scroll and zoom, so that a second finger can take over from it.
     /// The tap on a shape is recognised beside the pen's own stroke.
     func gestureRecognizer(

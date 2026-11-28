@@ -1,9 +1,8 @@
 import UIKit
 
-/// The knobs on a shape that was tapped, by which its corners or axes are dragged.
+/// The knobs on a shape that was tapped, which show where a finger changes the shape.
 ///
-/// The view lies above the canvas and takes only the touches on its knobs; all others go through
-/// to the canvas beneath.
+/// The view lies above the canvas and only shows the knobs; touches go through to the canvas.
 final class ShapeHandlesView: UIView {
     private enum Knob {
         static let diameter: CGFloat = 14
@@ -11,18 +10,12 @@ final class ShapeHandlesView: UIView {
         static let reach: CGFloat = 22
     }
 
-    /// Called while a knob is dragged, with its index and where it is dragged to, in this view.
-    var onDrag: ((Int, CGPoint) -> Void)?
-    var onDragBegin: (() -> Void)?
-    var onDragEnd: (() -> Void)?
-
     private var knobs: [UIView] = []
-    private var dragged: (index: Int, offset: CGPoint)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(drag(_:))))
+        isUserInteractionEnabled = false
     }
 
     @available(*, unavailable)
@@ -45,9 +38,17 @@ final class ShapeHandlesView: UIView {
         }
     }
 
+    /// The knob a touch at `point` takes hold of, with where its middle is.
+    func knob(near point: CGPoint) -> (index: Int, center: CGPoint)? {
+        func distance(_ index: Int) -> CGFloat {
+            hypot(knobs[index].center.x - point.x, knobs[index].center.y - point.y)
+        }
+        guard let nearest = knobs.indices.min(by: { distance($0) < distance($1) }), distance(nearest) <= Knob.reach else { return nil }
+        return (nearest, knobs[nearest].center)
+    }
+
     private func makeKnob() -> UIView {
         let knob = UIView(frame: CGRect(x: 0, y: 0, width: Knob.diameter, height: Knob.diameter))
-        knob.isUserInteractionEnabled = false
         knob.backgroundColor = .white
         knob.layer.cornerRadius = Knob.diameter / 2
         knob.layer.borderWidth = 2
@@ -62,38 +63,5 @@ final class ShapeHandlesView: UIView {
     override func tintColorDidChange() {
         super.tintColorDidChange()
         knobs.forEach { $0.layer.borderColor = tintColor.cgColor }
-    }
-
-    private func knobIndex(near point: CGPoint) -> Int? {
-        let nearest = knobs.indices.min {
-            hypot(knobs[$0].center.x - point.x, knobs[$0].center.y - point.y) < hypot(knobs[$1].center.x - point.x, knobs[$1].center.y - point.y)
-        }
-        guard let nearest, hypot(knobs[nearest].center.x - point.x, knobs[nearest].center.y - point.y) <= Knob.reach else { return nil }
-        return nearest
-    }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        knobIndex(near: point) == nil ? nil : self
-    }
-
-    @objc private func drag(_ gesture: UIPanGestureRecognizer) {
-        let location = gesture.location(in: self)
-        switch gesture.state {
-        case .began:
-            // The pan begins a little way from where the touch landed.
-            let landing = CGPoint(x: location.x - gesture.translation(in: self).x, y: location.y - gesture.translation(in: self).y)
-            guard let index = knobIndex(near: landing) else { return }
-            let center = knobs[index].center
-            dragged = (index, CGPoint(x: center.x - landing.x, y: center.y - landing.y))
-            onDragBegin?()
-            fallthrough
-        case .changed:
-            guard let dragged else { return }
-            onDrag?(dragged.index, CGPoint(x: location.x + dragged.offset.x, y: location.y + dragged.offset.y))
-        default:
-            guard dragged != nil else { return }
-            dragged = nil
-            onDragEnd?()
-        }
     }
 }

@@ -45,11 +45,12 @@ final class EraserIndicator: UIView {
     }
 }
 
-/// Takes the eraser's touch on the canvas from the moment it lands, so that erasing starts at once.
+/// Takes one touch on the canvas from the moment it lands, so that what it does starts at once: the
+/// eraser erases, and a finger drags a shape.
 ///
-/// One pencil or finger erases. A second finger hands the touch over to scrolling and zooming; while a
-/// pencil erases, a resting hand does nothing.
-final class EraserGestureRecognizer: UIGestureRecognizer {
+/// A second finger hands the touch over to scrolling and zooming; while a pencil has the touch, a
+/// resting hand does nothing.
+final class SingleTouchGestureRecognizer: UIGestureRecognizer {
     private var eraser: UITouch?
 
     override init(target: Any?, action: Selector?) {

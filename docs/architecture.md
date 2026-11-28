@@ -155,11 +155,20 @@ has at least 72 points however small it is; with fewer, the ends of the spline s
 
 Nothing but the stroke is stored for a shape. `RecognizedShape` reads a shape back from the control
 points of a stroke, which only a stroke made from a shape has in that form and only while it is
-whole: one that was cut by the eraser or at the edge of a page is plain ink. A tap of the pen on the
-line of such a stroke shows its handles in `ShapeHandlesView`, a knob on each corner or on the ends
-of an ellipse's axes, above the canvas. Dragging a knob replaces the stroke with the changed shape,
-as one step to undo. PencilKit draws a dot for the tap, which the canvas takes out again. The handles
-go when the pen draws, erases or changes the tool.
+whole: one that was cut by the eraser or at the edge of a page is plain ink.
+
+A tap of a finger on the line of such a stroke, while the pen is the tool, shows its handles in
+`ShapeHandlesView`: a knob on each corner or on the ends of an ellipse's axes, above the canvas. A
+finger on a knob changes the shape, and a circle stays a circle whichever knob grows it. A finger
+on the line between the knobs moves the shape. Each drag replaces the stroke with the changed shape
+as it goes and is one step to undo. The drag is a `SingleTouchGestureRecognizer` on the canvas, the
+gesture of the eraser, which takes a touch the moment it lands: a pan recognizer beside PencilKit's
+gestures begins late and loses the way the finger went until then. It takes only fingers that land
+on the shape, so everything else scrolls and writes as before. The handles go with a tap elsewhere
+and when the ink changes by anything else: writing, erasing, undoing or another tool.
+
+In the Simulator a finger also draws. There the tap leaves a dot, which the canvas takes out again,
+and PencilKit's drawing gesture is switched off while a finger drags a shape.
 
 ## Undo
 
