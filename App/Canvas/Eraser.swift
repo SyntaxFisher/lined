@@ -51,7 +51,7 @@ final class EraserIndicator: UIView {
 /// A second finger hands the touch over to scrolling and zooming; while a pencil has the touch, a
 /// resting hand does nothing.
 final class SingleTouchGestureRecognizer: UIGestureRecognizer {
-    private var eraser: UITouch?
+    private var held: UITouch?
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -60,8 +60,8 @@ final class SingleTouchGestureRecognizer: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let eraser {
-            if eraser.type == .direct {
+        if let held {
+            if held.type == .direct {
                 state = .cancelled
             } else {
                 touches.forEach { ignore($0, for: event) }
@@ -72,30 +72,30 @@ final class SingleTouchGestureRecognizer: UIGestureRecognizer {
             state = .failed
             return
         }
-        eraser = touch
+        held = touch
         state = .began
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let eraser, touches.contains(eraser) {
+        if let held, touches.contains(held) {
             state = .changed
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let eraser, touches.contains(eraser) {
+        if let held, touches.contains(held) {
             state = .ended
         }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let eraser, touches.contains(eraser) {
+        if let held, touches.contains(held) {
             state = .cancelled
         }
     }
 
     override func reset() {
-        eraser = nil
+        held = nil
     }
 }
 
