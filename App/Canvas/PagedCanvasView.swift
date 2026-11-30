@@ -588,8 +588,8 @@ final class PagedCanvasView: UIView {
     /// notebook which pages' ink differs from what it was told last.
     ///
     /// After plain drawing, that takes a look at the new strokes only, and each of them, with all
-    /// its parts, is a step of its own to undo. After anything else, all the ink of the canvas is
-    /// compared with the record.
+    /// its parts, is a step of its own to undo; a stroke that scribbles over ink then takes it away
+    /// in a step of its own. After anything else, all the ink of the canvas is compared with the record.
     private func reportInkChanges() {
         hasUnreportedInk = false
         var strokes = canvas.drawing.strokes
@@ -604,13 +604,17 @@ final class PagedCanvasView: UIView {
             for step in steps where !step.isEmpty {
                 tellNotebook(inkRecord.add(step, layout: layout, pageIDs: pageIDs))
             }
-        } else {
-            if let split = DocumentInk.strokesSplitAtPages(strokes, layout: layout) {
-                strokes = split
-                replaceInk(with: split)
+            reportedInk = (strokes.count, strokes.last?.id)
+            for (stroke, step) in zip(drawn, steps) where !step.isEmpty {
+                eraseScribbled(by: stroke, drawnAs: step)
             }
-            tellNotebook(inkRecord.compare(with: strokes, layout: layout, pageIDs: pageIDs))
+            return
         }
+        if let split = DocumentInk.strokesSplitAtPages(strokes, layout: layout) {
+            strokes = split
+            replaceInk(with: split)
+        }
+        tellNotebook(inkRecord.compare(with: strokes, layout: layout, pageIDs: pageIDs))
         reportedInk = (strokes.count, strokes.last?.id)
     }
 
@@ -1013,6 +1017,63 @@ final class PagedCanvasView: UIView {
         guard inkEraser?.erase(from: start, to: end, radius: radius) == true, let strokes = inkEraser?.strokes else { return }
         reportedInk = nil
         canvas.drawing = PKDrawing(strokes: strokes)
+    }
+
+    // MARK: Scribbling
+
+    private enum ScribbleMetrics {
+        /// How far on the screen a scribble runs at least before it turns back.
+        static let stretch: CGFloat = 10
+        static let fadeDuration: TimeInterval = 0.25
+    }
+
+    /// A stroke of the pen that scribbles over ink takes away the strokes it covers, and itself.
+    ///
+    /// The stroke has been reported as drawn, so that taking the ink away is a step of its own:
+    /// undoing it brings the ink back with the scribble on it, and undoing again takes the scribble.
+    ///
+    /// - Parameters:
+    ///   - stroke: The stroke as the pen drew it.
+    ///   - parts: The strokes it became at the edges of the pages it crosses.
+    private func eraseScribbled(by stroke: PKStroke, drawnAs parts: [PKStroke]) {
+        guard stroke.shape == nil,
+              let scribble = Scribble(stroke.shownPoints, stretch: ScribbleMetrics.stretch / canvas.zoomScale, width: stroke.lineWidthInDrawing)
+        else { return }
+        let strokes = canvas.drawing.strokes
+        let partIDs = Set(parts.map(\.id))
+        guard let firstPart = strokes.firstIndex(where: { partIDs.contains($0.id) }) else { return }
+        let covered = strokes[..<firstPart].filter { beneath in
+            beneath.renderBounds.intersects(scribble.bounds)
+                && scribble.covers(beneath.shownPoints, width: beneath.lineWidthInDrawing)
+        }
+        guard !covered.isEmpty else { return }
+
+        let erased = Set(covered.map(\.id)).union(partIDs)
+        let remaining = strokes.filter { !erased.contains($0.id) }
+        fadeOut(covered + strokes.filter { partIDs.contains($0.id) })
+        replaceInk(with: remaining)
+        tellNotebook(inkRecord.compare(with: remaining, layout: layout, pageIDs: pageIDs))
+        reportedInk = (remaining.count, remaining.last?.id)
+    }
+
+    /// Shows strokes that have left the ink for a moment longer, fading away.
+    private func fadeOut(_ strokes: [PKStroke]) {
+        let drawing = PKDrawing(strokes: strokes)
+        let bounds = drawing.bounds
+        guard !bounds.isEmpty else { return }
+        var image = UIImage()
+        // The ink keeps its light-mode colours, as in the canvas.
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            image = drawing.image(from: bounds, scale: pixelsPerPoint)
+        }
+        let fading = UIImageView(image: image)
+        fading.frame = bounds
+        pagesView.addSubview(fading)
+        UIView.animate(withDuration: ScribbleMetrics.fadeDuration, delay: 0, options: [.curveEaseOut]) {
+            fading.alpha = 0
+        } completion: { _ in
+            fading.removeFromSuperview()
+        }
     }
 
     /// PencilKit selects strokes and opens its edit menu on a tap or a long press, whatever the

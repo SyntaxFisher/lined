@@ -178,6 +178,18 @@ each only within a few points on the screen or degrees. It is asked when a held 
 shape, while the pen pulls at it and while a corner is dragged, always with where the pen or finger
 really is, so a point comes away again as soon as it is moved out of reach.
 
+## Scribbling
+
+A stroke of the pen that turns back on itself again and again over ink takes away the strokes it
+covers, and itself. `Scribble` in `LinedInk` decides both: a line is a scribble when it turns back
+at least four times, each time after running a stretch of ten points on the screen, and it covers
+a stroke when half of the stroke's line lies in the scribble's convex hull, or a quarter where the
+scribble also crosses it. A scribble over nothing stays as drawn.
+
+The canvas looks at a stroke once it has reported it as drawn, so that taking the ink away is a
+step of its own: undoing it brings the ink back with the scribble on it, and undoing again takes
+the scribble away. The strokes that go are shown a moment longer as an image fading out.
+
 ## Undo
 
 A notebook keeps its own undo history, `InkHistory`, because the ink of a page leaves the canvas

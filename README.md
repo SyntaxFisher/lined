@@ -14,6 +14,7 @@ Lined is in early development and not available yet.
 - Handwriting with Apple Pencil on every page, sharp at any zoom, saved as you write.
 - A fineliner pen, an eraser and a lasso in a tool bar that docks to any edge of the screen.
 - Shapes: draw a line, circle, ellipse, triangle, rectangle or other polygon and hold the pen at the end, and it becomes the clean shape. Keep the pen down to resize and turn it, or tap it later with a finger to move it or drag its handles. Line ends cling lightly to shapes that are already there and to the horizontal and vertical, so shapes drawn in several strokes join cleanly.
+- Scribble to erase: scribble back and forth over writing with the pen to take it away. Undo brings the writing back with the scribble on it, and undo again removes the scribble.
 
 ## Planned features
 

@@ -1,14 +1,22 @@
 import PencilKit
 
 extension PKStroke {
-    /// A straight pen stroke with the point attributes a finger leaves, which the canvas needs to draw it.
+    /// A straight pen stroke.
     static func line(from start: CGPoint, to end: CGPoint, width: CGFloat = 2.4) -> PKStroke {
         let steps = 40
-        let points = (0...steps).map { step in
+        return through((0...steps).map { step in
             let fraction = CGFloat(step) / CGFloat(steps)
-            return PKStrokePoint(
-                location: CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction),
-                timeOffset: TimeInterval(fraction) * 0.3,
+            return CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+        }, width: width)
+    }
+
+    /// A pen stroke through the points, with the point attributes a finger leaves, which the canvas
+    /// needs to draw it.
+    static func through(_ locations: [CGPoint], width: CGFloat = 2.4) -> PKStroke {
+        let points = locations.enumerated().map { index, location in
+            PKStrokePoint(
+                location: location,
+                timeOffset: TimeInterval(index) * 0.008,
                 size: CGSize(width: width, height: width),
                 opacity: 1,
                 force: 0,

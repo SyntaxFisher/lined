@@ -222,7 +222,7 @@ public enum ShapeRecognizer {
     // MARK: Geometry
 
     /// `count` points along the line, evenly apart.
-    private static func resampled(_ line: [CGPoint], length: CGFloat, count: Int) -> [CGPoint] {
+    static func resampled(_ line: [CGPoint], length: CGFloat, count: Int) -> [CGPoint] {
         let step = length / CGFloat(count - 1)
         var points = [line[0]]
         var travelled: CGFloat = 0
@@ -260,7 +260,7 @@ public enum ShapeRecognizer {
         return total / CGFloat(points.count)
     }
 
-    private static func distance(from point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint) -> CGFloat {
+    static func distance(from point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint) -> CGFloat {
         let side = CGVector(from: start, to: end)
         let squaredLength = side.dx * side.dx + side.dy * side.dy
         guard squaredLength > 0 else { return point.distance(to: start) }

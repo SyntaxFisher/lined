@@ -123,6 +123,16 @@ extension PKStroke {
         let scale = sqrt(abs(transform.a * transform.d - transform.b * transform.c))
         return 2 + scale * ((path.first?.size.width ?? 2) - 2)
     }
+
+    /// How wide the stroke's line is in the coordinates of its drawing.
+    var lineWidthInDrawing: CGFloat { 2 * (pointSizeInDrawing - 2) }
+
+    /// The points of the stroke's path where its line shows, in the coordinates of its drawing.
+    var shownPoints: [CGPoint] {
+        let points = path.map(\.location)
+        let shown = mask.map { mask in points.filter { mask.cgPath.contains($0) } } ?? points
+        return shown.map { $0.applying(transform) }
+    }
 }
 
 extension ToolSettings {

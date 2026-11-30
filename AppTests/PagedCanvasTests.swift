@@ -270,6 +270,53 @@ struct PagedCanvasTests {
         #expect(canvas.reports.isEmpty)
     }
 
+    /// Up and down between `top` and `bottom`, moving right from `x`.
+    private static func scribble(x: CGFloat, top: CGFloat, bottom: CGFloat, strokes: Int = 12) -> PKStroke {
+        var points: [CGPoint] = []
+        for index in 0...strokes {
+            let end = CGPoint(x: x + CGFloat(index) * 10, y: index.isMultiple(of: 2) ? bottom : top)
+            let start = points.last ?? end
+            points += (1...10).map { CGPoint(x: start.x + (end.x - start.x) * CGFloat($0) / 10, y: start.y + (end.y - start.y) * CGFloat($0) / 10) }
+        }
+        return .through(points)
+    }
+
+    @Test func aScribbleTakesAwayTheInkItCoversInAStepOfItsOwn() async throws {
+        let canvas = try await CanvasHarness()
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        let word = [
+            PKStroke.line(from: CGPoint(x: first.minX + 200, y: first.minY + 300), to: CGPoint(x: first.minX + 200, y: first.minY + 360)),
+            PKStroke.line(from: CGPoint(x: first.minX + 200, y: first.minY + 330), to: CGPoint(x: first.minX + 260, y: first.minY + 330)),
+            PKStroke.line(from: CGPoint(x: first.minX + 260, y: first.minY + 300), to: CGPoint(x: first.minX + 260, y: first.minY + 360)),
+        ]
+        let below = PKStroke.line(from: CGPoint(x: first.minX + 200, y: first.minY + 600), to: CGPoint(x: first.minX + 300, y: first.minY + 600))
+        for stroke in word + [below] {
+            try await canvas.draw(stroke)
+        }
+
+        try await canvas.draw(Self.scribble(x: first.minX + 190, top: first.minY + 290, bottom: first.minY + 370))
+
+        #expect(canvas.canvas.drawing.strokes.map(\.id) == [below.id])
+        // The scribble is drawn in one step and takes the ink away in the next, so that undoing
+        // brings the ink back with the scribble on it first.
+        #expect(canvas.reports.count == 6)
+        #expect(canvas.reports.suffix(2).map { $0.map(\.after.count) } == [[5], [1]])
+    }
+
+    @Test func aScribbleOverEmptyPaperStaysAsDrawn() async throws {
+        let canvas = try await CanvasHarness()
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        let beside = PKStroke.line(from: CGPoint(x: first.minX + 200, y: first.minY + 600), to: CGPoint(x: first.minX + 300, y: first.minY + 600))
+        try await canvas.draw(beside)
+
+        try await canvas.draw(Self.scribble(x: first.minX + 190, top: first.minY + 290, bottom: first.minY + 370))
+
+        #expect(canvas.canvas.drawing.strokes.count == 2)
+        #expect(canvas.reports.count == 2)
+    }
+
     @Test func strokesOnOnePageAreOneStepEach() async throws {
         let canvas = try await CanvasHarness()
         defer { canvas.close() }
