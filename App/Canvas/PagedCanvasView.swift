@@ -692,6 +692,8 @@ final class PagedCanvasView: UIView {
         static let pointSpacing: CGFloat = 4
         /// A tap this close to a shape's line on the screen takes hold of the shape.
         static let tapReach: CGFloat = 14
+        /// A corner or an end this close to another shape on the screen clings to it.
+        static let snapReach: CGFloat = 10
     }
 
     /// A shape in the canvas that is being changed, and the stroke that draws it now.
@@ -708,6 +710,20 @@ final class PagedCanvasView: UIView {
     private var editedShape: ShapeInHand?
     private var strokeCountAtToolBegin = 0
     private var isChangingShape = false
+    /// What the shape in hand clings to, for as long as it is in hand.
+    private var shapeSnap: ShapeSnap?
+
+    /// What a shape clings to while it is drawn or changed: the shapes in sight, but for itself.
+    private func snap(for strokeID: UUID?) -> ShapeSnap {
+        if let shapeSnap { return shapeSnap }
+        let inSight = canvas.convert(canvas.bounds, to: pagesView)
+        let shapes = canvas.drawing.strokes
+            .filter { $0.id != strokeID && $0.renderBounds.intersects(inSight) }
+            .compactMap(\.shape)
+        let snap = ShapeSnap(shapes: shapes, reach: ShapeMetrics.snapReach / canvas.zoomScale)
+        shapeSnap = snap
+        return snap
+    }
     /// Where a shape was tapped, in document points. In the Simulator, where a finger draws, the tap
     /// leaves a dot in the ink there, at once or a moment later, which is taken out again.
     private var tapWithDot: CGPoint?
@@ -733,10 +749,12 @@ final class PagedCanvasView: UIView {
     /// - Returns: Whether the line became a shape.
     func snapToShape(_ line: [CGPoint]) -> Bool {
         let length = zip(line, line.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
-        guard isToolInUse, length * canvas.zoomScale >= ShapeMetrics.shortestLength,
+        guard isToolInUse, shapeDrag == nil, length * canvas.zoomScale >= ShapeMetrics.shortestLength,
               let pen = canvas.tool as? PKInkingTool,
-              let shape = ShapeRecognizer.shape(for: line)
+              let recognized = ShapeRecognizer.shape(for: line)
         else { return false }
+        shapeSnap = nil
+        let shape = snap(for: nil).snapped(recognized)
 
         // A stroke whose gesture is switched off ends without leaving a trace in the ink.
         canvas.drawingGestureRecognizer.isEnabled = false
@@ -762,7 +780,7 @@ final class PagedCanvasView: UIView {
     func pullShape(from grip: CGPoint, to pen: CGPoint) {
         guard let held = heldShape else { return }
         var pulled = held
-        pulled.shape = held.shape.pulled(from: grip, to: pen)
+        pulled.shape = snap(for: held.strokeID).snapped(held.shape.pulled(from: grip, to: pen))
         // The shape as it snapped stays the one that is pulled at.
         heldShape?.strokeID = draw(pulled) ?? held.strokeID
     }
@@ -771,6 +789,7 @@ final class PagedCanvasView: UIView {
     func releaseShape() {
         guard heldShape != nil else { return }
         heldShape = nil
+        shapeSnap = nil
         isToolInUse = false
         settleInk()
     }
@@ -841,6 +860,7 @@ final class PagedCanvasView: UIView {
         tapWithDot = nil
         guard editedShape != nil else { return }
         editedShape = nil
+        shapeSnap = nil
         shapeHandles.show([])
     }
 
@@ -860,11 +880,12 @@ final class PagedCanvasView: UIView {
 
     private var shapeDrag: ShapeDrag?
 
-    /// A finger on a knob of the tapped shape changes the shape, and a finger on its line moves it.
-    /// The gesture takes the finger as it lands there, before the canvas scrolls with it.
+    /// A finger or the pen on a knob of the tapped shape changes the shape, and a finger on its line
+    /// moves it. The gesture takes the touch as it lands there, before the canvas scrolls with it
+    /// or the pen writes.
     private lazy var shapeDragGesture: SingleTouchGestureRecognizer = {
         let drag = SingleTouchGestureRecognizer(target: self, action: #selector(dragShape(_:)))
-        drag.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        drag.allowedTouchTypes = [UITouch.TouchType.direct, .pencil].map { NSNumber(value: $0.rawValue) }
         drag.delegate = self
         return drag
     }()
@@ -884,6 +905,7 @@ final class PagedCanvasView: UIView {
         switch gesture.state {
         case .began:
             guard let editedShape else { return }
+            shapeSnap = nil
             shapeDragStart = location
             if let knob = shapeHandles.knob(near: location) {
                 shapeDrag = .knob(index: knob.index, offset: CGPoint(x: knob.center.x - location.x, y: knob.center.y - location.y))
@@ -910,6 +932,7 @@ final class PagedCanvasView: UIView {
             canvas.drawingGestureRecognizer.isEnabled = tools.tool != .eraser
             guard shapeDrag != nil else { return }
             shapeDrag = nil
+            shapeSnap = nil
             isToolInUse = false
             settleInk()
         }
@@ -918,7 +941,7 @@ final class PagedCanvasView: UIView {
     /// Moves a handle of the tapped shape to `point`, in document points.
     func moveShapeHandle(at index: Int, to point: CGPoint) {
         guard let edited = editedShape else { return }
-        change(edited, to: edited.shape.movingHandle(at: index, to: point))
+        change(edited, to: snap(for: edited.strokeID).movingHandle(of: edited.shape, at: index, to: point))
     }
 
     /// Puts the tapped shape where `shape`, as it was when a finger began to move it, comes to lie
@@ -1220,8 +1243,11 @@ private final class InkCanvasView: PKCanvasView {
 extension PagedCanvasView: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer === shapeDragGesture else { return true }
-        guard isOnTappedShape(touch.location(in: shapeHandles)) else { return false }
-        // Where a finger draws, as in the Simulator, it must not draw while it drags the shape.
+        let place = touch.location(in: shapeHandles)
+        // The pen takes hold of the knobs only: on the line it writes.
+        let isHeld = touch.type == .pencil ? shapeHandles.knob(near: place) != nil : isOnTappedShape(place)
+        guard isHeld else { return false }
+        // What draws must not draw while it drags the shape.
         canvas.drawingGestureRecognizer.isEnabled = false
         return true
     }

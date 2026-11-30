@@ -107,18 +107,24 @@ extension RecognizedShape {
 
     /// How far a point is from the line of the shape.
     public func distance(to point: CGPoint) -> CGFloat {
+        nearestPoint(to: point).distance(to: point)
+    }
+
+    /// The point on the line of the shape that is nearest to `point`.
+    public func nearestPoint(to point: CGPoint) -> CGPoint {
         let outline: [CGPoint]
         switch self {
         case .polyline(let corners, let isClosed): outline = isClosed ? corners + corners.prefix(1) : corners
         case .ellipse: outline = ellipsePoints(steps: Self.fewestEllipseSteps)
         }
-        return zip(outline, outline.dropFirst()).map { start, end in
+        let onSides = zip(outline, outline.dropFirst()).map { start, end -> CGPoint in
             let side = CGVector(dx: end.x - start.x, dy: end.y - start.y)
             let squaredLength = side.dx * side.dx + side.dy * side.dy
-            guard squaredLength > 0 else { return point.distance(to: start) }
+            guard squaredLength > 0 else { return start }
             let along = ((point.x - start.x) * side.dx + (point.y - start.y) * side.dy) / squaredLength
-            return point.distance(to: start.interpolated(to: end, by: min(max(along, 0), 1)))
-        }.min() ?? .infinity
+            return start.interpolated(to: end, by: min(max(along, 0), 1))
+        }
+        return onSides.min { $0.distance(to: point) < $1.distance(to: point) } ?? outline.first ?? point
     }
 
     // MARK: Changing a shape

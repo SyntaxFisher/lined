@@ -206,6 +206,36 @@ struct PagedCanvasTests {
         #expect(canvas.reports.count == 4)
     }
 
+    @Test func aHeldLineClingsToAShapeThatIsThere() async throws {
+        let canvas = try await CanvasHarness()
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        let corner = CGPoint(x: first.minX + 500, y: first.minY + 200)
+        let there = RecognizedShape.polyline(corners: [CGPoint(x: first.minX + 200, y: first.minY + 200), corner], isClosed: false)
+        try await canvas.draw(PKStroke(there, ink: PKInk(.monoline, color: .black), pointSize: 3, pointSpacing: 4))
+        let drawn = (0...60).map { CGPoint(x: corner.x + 5 + CGFloat($0) * 0.1, y: corner.y - 4 + CGFloat($0) * 5) }
+
+        canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
+        #expect(canvas.view.snapToShape(drawn))
+        canvas.view.releaseShape()
+        try await canvas.settle()
+
+        let joined = try #require(canvas.canvas.drawing.strokes.last?.shape)
+        guard case .polyline(let corners, false) = joined else {
+            Issue.record("not a line")
+            return
+        }
+        #expect(corners.first == corner)
+        // Nearly vertical becomes vertical.
+        #expect(corners.last?.x == corner.x)
+
+        // The pen takes the far end of the line along and lets it cling to the other line's start.
+        #expect(canvas.view.selectShape(at: CGPoint(x: corner.x, y: corner.y + 150)))
+        canvas.view.moveShapeHandle(at: 1, to: CGPoint(x: first.minX + 206, y: first.minY + 195))
+        try await canvas.settle()
+        #expect(canvas.canvas.drawing.strokes.last?.shape == .polyline(corners: [corner, CGPoint(x: first.minX + 200, y: first.minY + 200)], isClosed: false))
+    }
+
     @Test func aShapeIsStillOneAfterItsPageStoredIt() async throws {
         let canvas = try await CanvasHarness()
         defer { canvas.close() }

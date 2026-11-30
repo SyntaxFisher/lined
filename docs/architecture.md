@@ -159,16 +159,23 @@ whole: one that was cut by the eraser or at the edge of a page is plain ink.
 
 A tap of a finger on the line of such a stroke, while the pen is the tool, shows its handles in
 `ShapeHandlesView`: a knob on each corner or on the ends of an ellipse's axes, above the canvas. A
-finger on a knob changes the shape, and a circle stays a circle whichever knob grows it. A finger
-on the line between the knobs moves the shape. Each drag replaces the stroke with the changed shape
+finger or the pen on a knob changes the shape, and a circle stays a circle whichever knob grows it.
+A finger on the line between the knobs moves the shape; the pen writes there. Each drag replaces the stroke with the changed shape
 as it goes and is one step to undo. The drag is a `SingleTouchGestureRecognizer` on the canvas, the
 gesture of the eraser, which takes a touch the moment it lands: a pan recognizer beside PencilKit's
-gestures begins late and loses the way the finger went until then. It takes only fingers that land
-on the shape, so everything else scrolls and writes as before. The handles go with a tap elsewhere
+gestures begins late and loses the way the finger went until then. It takes only touches that land
+on the shape, and PencilKit's drawing gesture is switched off for as long as it has one, so
+everything else scrolls and writes as before. The handles go with a tap elsewhere
 and when the ink changes by anything else: writing, erasing, undoing or another tool.
 
-In the Simulator a finger also draws. There the tap leaves a dot, which the canvas takes out again,
-and PencilKit's drawing gesture is switched off while a finger drags a shape.
+In the Simulator a finger also draws. There the tap leaves a dot, which the canvas takes out again.
+
+The ends of a line and the corners of a shape cling lightly to what is there, so that shapes drawn
+in several strokes join: `ShapeSnap` puts a point onto the nearest corner or end of another shape
+in sight, else onto its line, else where the side to the corner beside it is horizontal or vertical,
+each only within a few points on the screen or degrees. It is asked when a held line becomes its
+shape, while the pen pulls at it and while a corner is dragged, always with where the pen or finger
+really is, so a point comes away again as soon as it is moved out of reach.
 
 ## Undo
 
