@@ -24,18 +24,4 @@ public enum DockEdge: String, Codable, CaseIterable, Sendable {
         ]
         return distances.min { $0.distance < $1.distance }!.edge
     }
-
-    /// The edge a point has come close to, for turning a bar towards it while it is dragged.
-    ///
-    /// - Returns: The closest edge if the point is within `reach` of it, else `nil`.
-    public static func nearest(to point: CGPoint, in size: CGSize, within reach: CGFloat) -> DockEdge? {
-        let edge = nearest(to: point, in: size)
-        let distance: CGFloat = switch edge {
-        case .top: point.y
-        case .bottom: size.height - point.y
-        case .leading: point.x
-        case .trailing: size.width - point.x
-        }
-        return distance <= reach ? edge : nil
-    }
 }
