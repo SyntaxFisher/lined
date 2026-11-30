@@ -17,6 +17,13 @@ struct DockEdgeTests {
         #expect(DockEdge.nearest(to: CGPoint(x: 400, y: -30), in: size) == .top)
     }
 
+    @Test func aDraggedBarTurnsOnlyCloseToAnEdge() {
+        #expect(DockEdge.nearest(to: CGPoint(x: 500, y: 1210), in: size, within: 100) == .bottom)
+        #expect(DockEdge.nearest(to: CGPoint(x: 80, y: 650), in: size, within: 100) == .leading)
+        #expect(DockEdge.nearest(to: CGPoint(x: 500, y: 1100), in: size, within: 100) == nil)
+        #expect(DockEdge.nearest(to: CGPoint(x: 300, y: 650), in: size, within: 100) == nil)
+    }
+
     @Test func aDropInACornerPrefersTheBottomAndTheTop() {
         #expect(DockEdge.nearest(to: CGPoint(x: 0, y: 1300), in: size) == .bottom)
         #expect(DockEdge.nearest(to: CGPoint(x: 1000, y: 0), in: size) == .top)

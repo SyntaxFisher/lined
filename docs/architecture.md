@@ -125,7 +125,9 @@ edge the tool bar is docked to are saved as preferences of the app, not of a not
 
 `FloatingToolBar` replaces the system tool picker. It floats above the canvas, unfolds the options
 of the selected tool in place and can be dragged to any edge of the screen; `DockEdge` picks the edge
-nearest to where the bar is let go. The bar mostly floats over paper, which stays light, so in dark
+nearest to where the bar is let go, and while the bar is dragged it already lays itself out along
+an edge it comes close to. Its glass does not react to touches: glass that swells under a finger
+leaves the bar's hairline edge behind as a second line inside it. The bar mostly floats over paper, which stays light, so in dark
 mode its glass is darkened until its light icons and the colours of dark ink stand out. A double
 tap on Apple Pencil does what the user chose in the system settings.
 
