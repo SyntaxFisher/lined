@@ -2,17 +2,17 @@ import CoreGraphics
 
 /// A line scribbled back and forth over ink to take it away.
 ///
-/// A scribble turns back on itself again and again, each time after running at least a stretch.
-/// Writing turns back too, in letters like m or w, but seldom as often in one line, and a scribble
-/// takes away only strokes that lie in the area it covers.
+/// A scribble runs back and forth along one direction again and again, each time for at least a
+/// stretch, however round or sharp it turns. Writing turns back too, in letters like m or w, but
+/// seldom as often in one line along one direction, and a scribble takes away only strokes that lie
+/// in the area it covers.
 public struct Scribble: Sendable {
     private enum Tolerance {
         static let reversals = 4
-        /// The line turns back where its direction before and after turns by more than this.
-        static let reversalTurn: CGFloat = 120 * .pi / 180
-        /// The direction at a point is taken over this part of a stretch to either side, so that a
-        /// round turn counts as much as a sharp one.
-        static let directionReach: CGFloat = 0.5
+        /// How much of the line runs along the direction it goes back and forth in, from 0 for a
+        /// circle to 1 for a line that runs straight back and forth. Below this, the line goes round
+        /// like a circle rather than back and forth.
+        static let backAndForth: CGFloat = 0.4
         static let samplesPerStretch: CGFloat = 6
         static let sampleLimit = 4000
         /// A stroke is covered when this part of its line lies in the scribble's area,
@@ -40,7 +40,7 @@ public struct Scribble: Sendable {
         let count = min(Tolerance.sampleLimit, Int(length / stretch * Tolerance.samplesPerStretch) + 1)
         let points = ShapeRecognizer.resampled(line, length: length, count: count)
         let spacing = length / CGFloat(count - 1)
-        guard Self.reversals(in: points, spacing: spacing, stretch: stretch) >= Tolerance.reversals else { return nil }
+        guard Self.reversals(in: points, stretch: stretch) >= Tolerance.reversals else { return nil }
 
         self.line = points
         hull = Self.convexHull(of: points)
@@ -67,27 +67,47 @@ public struct Scribble: Sendable {
         return points.contains { point in line.contains { $0.distance(to: point) <= margin } }
     }
 
-    /// How often the line turns back a stretch after it last turned back.
-    private static func reversals(in points: [CGPoint], spacing: CGFloat, stretch: CGFloat) -> Int {
-        let reach = max(1, Int((Tolerance.directionReach * stretch / spacing).rounded()))
-        guard points.count > 2 * reach else { return 0 }
+    /// How often the line turns back along the direction it goes back and forth in, each time after
+    /// running at least a stretch along it.
+    private static func reversals(in points: [CGPoint], stretch: CGFloat) -> Int {
+        guard let axis = backAndForthDirection(of: points) else { return 0 }
         var count = 0
-        var lastTurn: Int?
-        var isTurning = false
-        for index in reach..<(points.count - reach) {
-            let before = CGVector(dx: points[index].x - points[index - reach].x, dy: points[index].y - points[index - reach].y)
-            let after = CGVector(dx: points[index + reach].x - points[index].x, dy: points[index + reach].y - points[index].y)
-            let turn = abs(atan2(before.dx * after.dy - before.dy * after.dx, before.dx * after.dx + before.dy * after.dy))
-            let turnsBack = turn > Tolerance.reversalTurn
-            if turnsBack, !isTurning {
-                if lastTurn.map({ CGFloat(index - $0) * spacing >= stretch }) ?? true {
-                    count += 1
+        var heading: CGFloat = 0
+        var farthest = points[0].x * axis.dx + points[0].y * axis.dy
+        for point in points.dropFirst() {
+            let position = point.x * axis.dx + point.y * axis.dy
+            if heading == 0 {
+                if abs(position - farthest) >= stretch {
+                    heading = position > farthest ? 1 : -1
+                    farthest = position
                 }
-                lastTurn = index
+            } else if (position - farthest) * heading > 0 {
+                farthest = position
+            } else if abs(position - farthest) >= stretch {
+                count += 1
+                heading = -heading
+                farthest = position
             }
-            isTurning = turnsBack
         }
         return count
+    }
+
+    /// The direction the line goes back and forth in, as a unit vector, or `nil` when it does not
+    /// keep to one: the mean of the directions of its pieces, in which a piece and its reverse agree.
+    private static func backAndForthDirection(of points: [CGPoint]) -> CGVector? {
+        var sum = CGVector.zero
+        var length: CGFloat = 0
+        for (start, end) in zip(points, points.dropFirst()) {
+            let piece = start.distance(to: end)
+            guard piece > 0 else { continue }
+            let angle = atan2(end.y - start.y, end.x - start.x)
+            sum.dx += piece * cos(2 * angle)
+            sum.dy += piece * sin(2 * angle)
+            length += piece
+        }
+        guard length > 0, hypot(sum.dx, sum.dy) / length >= Tolerance.backAndForth else { return nil }
+        let angle = atan2(sum.dy, sum.dx) / 2
+        return CGVector(dx: cos(angle), dy: sin(angle))
     }
 
     /// Whether `point` lies in the scribble's area or within `margin` of it.

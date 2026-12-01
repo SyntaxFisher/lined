@@ -32,6 +32,34 @@ private enum Hand {
         return points
     }
 
+    /// Loops down and up between `top` and `bottom`, each turning in a half circle of `radius`,
+    /// moving right from `x` by `advance` with each.
+    static func loops(_ count: Int, x: CGFloat, top: CGFloat, bottom: CGFloat, radius: CGFloat = 6, advance: CGFloat = 4) -> [CGPoint] {
+        var points: [CGPoint] = []
+        for loop in 0..<count {
+            let left = x + CGFloat(loop) * advance
+            points += line(from: CGPoint(x: left, y: top + radius), to: CGPoint(x: left, y: bottom - radius))
+            points += (1...12).map { step in
+                let angle = CGFloat.pi * CGFloat(step) / 12
+                return CGPoint(x: left + radius - radius * cos(angle), y: bottom - radius + radius * sin(angle))
+            }
+            points += line(from: CGPoint(x: left + 2 * radius, y: bottom - radius), to: CGPoint(x: left + 2 * radius, y: top + radius))
+            points += (1...12).map { step in
+                let angle = CGFloat.pi * CGFloat(step) / 12
+                return CGPoint(x: left + radius + radius * cos(angle) + advance * CGFloat(step) / 12, y: top + radius - radius * sin(angle))
+            }
+        }
+        return points
+    }
+
+    /// A quick scribble in narrow loops over a digit, as an Apple Pencil drew it, in screen points.
+    static let narrowLoops: [CGPoint] = [
+        (18, 31.9), (31.7, 4.4), (26.9, 16.1), (18.6, 43.5), (13.6, 74.6), (15, 79.9), (17, 79.4), (21.9, 73.5),
+        (28.9, 59), (34.6, 43.2), (40.3, 16.8), (40.5, 4.3), (37.9, 11.1), (32.4, 28.2), (22.3, 57.9), (12.1, 94.1),
+        (13.6, 96.1), (15.8, 94.1), (23.3, 81.4), (34.4, 57.3), (42.8, 28.4), (46.2, 11.1), (42.5, 16.6), (33.6, 33.5),
+        (18.9, 59.8), (11.8, 82.7),
+    ].map { CGPoint(x: $0.0, y: $0.1) }
+
     static func line(from start: CGPoint, to end: CGPoint) -> [CGPoint] {
         (0...20).map { start.interpolated(to: end, by: CGFloat($0) / 20) }
     }
@@ -42,12 +70,23 @@ struct ScribbleTests {
         #expect(Scribble(Hand.zigzag(x: 100, top: 100, bottom: 130, strokes: 8), stretch: 10, width: 2) != nil)
     }
 
+    @Test func turnsBackCountHoweverRoundTheyAre() {
+        #expect(Scribble(Hand.loops(3, x: 100, top: 100, bottom: 140), stretch: 10, width: 2) != nil)
+        #expect(Scribble(Hand.loops(3, x: 100, top: 100, bottom: 140, radius: 10), stretch: 10, width: 2) != nil)
+        #expect(Scribble(Hand.narrowLoops, stretch: 10, width: 2) != nil)
+    }
+
     @Test func aLineThatTurnsBackOnlyAFewTimesIsNoScribble() {
         #expect(Scribble(Hand.zigzag(x: 100, top: 100, bottom: 130, strokes: 3), stretch: 10, width: 2) == nil)
         #expect(Scribble(Hand.arches(2, x: 100, baseline: 120), stretch: 10, width: 2) == nil)
         #expect(Scribble(Hand.line(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 300, y: 40)), stretch: 10, width: 2) == nil)
         let circle = (0...100).map { CGPoint(x: 200 + 60 * cos(CGFloat($0) * 0.07), y: 200 + 60 * sin(CGFloat($0) * 0.07)) }
         #expect(Scribble(circle, stretch: 10, width: 2) == nil)
+    }
+
+    @Test func aLineThatGoesRoundAgainAndAgainIsNoScribble() {
+        let circles = (0...300).map { CGPoint(x: 200 + 30 * cos(CGFloat($0) * 0.07), y: 200 + 30 * sin(CGFloat($0) * 0.07)) }
+        #expect(Scribble(circles, stretch: 10, width: 2) == nil)
     }
 
     @Test func turnsBackShorterThanAStretchDoNotCount() {

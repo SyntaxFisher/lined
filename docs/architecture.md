@@ -180,9 +180,10 @@ really is, so a point comes away again as soon as it is moved out of reach.
 
 ## Scribbling
 
-A stroke of the pen that turns back on itself again and again over ink takes away the strokes it
-covers, and itself. `Scribble` in `LinedInk` decides both: a line is a scribble when it turns back
-at least four times, each time after running a stretch of ten points on the screen, and it covers
+A stroke of the pen that goes back and forth again and again over ink takes away the strokes it
+covers, and itself. `Scribble` in `LinedInk` decides both: a line is a scribble when it keeps mostly
+to one direction and turns back along it at least four times, each time after running a stretch of
+ten points on the screen there, whether it turns sharply or in a round loop, and it covers
 a stroke when half of the stroke's line lies in the scribble's convex hull, or a quarter where the
 scribble also crosses it. A scribble over nothing stays as drawn.
 
