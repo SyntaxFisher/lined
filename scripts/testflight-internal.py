@@ -221,7 +221,9 @@ def archive_and_upload(root, team, version, build, work_dir):
         'xcodebuild', '-project', str(root / PROJECT), '-scheme', SCHEME, '-configuration', 'Release',
         '-destination', 'generic/platform=iOS', '-archivePath', str(archive),
         '-derivedDataPath', str(work_dir / 'DerivedData'), *auth,
-        f'MARKETING_VERSION={version}', f'CURRENT_PROJECT_VERSION={build}', 'archive',
+        f'MARKETING_VERSION={version}', f'CURRENT_PROJECT_VERSION={build}',
+        # Internal builds keep a diagnostics log; App Store Connect never lets them reach the App Store.
+        'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) TESTFLIGHT', 'archive',
     ], work_dir / 'archive.log')
 
     info = plistlib.loads((archive / 'Info.plist').read_bytes())['ApplicationProperties']

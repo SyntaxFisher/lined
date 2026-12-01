@@ -48,7 +48,8 @@ build. Installing a build replaces the previous one and keeps its data.
 ## Versions and build numbers
 
 - Builds are exported with `testFlightInternalTestingOnly`, so App Store Connect rejects them for
-  App Review and external testing.
+  App Review and external testing. They are compiled with the `TESTFLIGHT` condition, which turns
+  on the [diagnostics log](diagnostics.md).
 - The marketing version is the one in `Config/Lined.xcconfig` while App Store Connect still accepts
   builds for it. Once that version is in review or released, it is the next patch after the
   highest such version.

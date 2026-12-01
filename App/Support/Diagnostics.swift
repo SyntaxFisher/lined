@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import StoreKit
 
 /// What happened in the last minute, kept in memory for a report that the tester of a build can
 /// share. Builds from the App Store keep nothing and offer no report.
@@ -9,23 +8,15 @@ final class DiagnosticsLog {
     /// How far back the log reaches.
     static let window: TimeInterval = 60
 
-    /// The log of this run of the app, or `nil` where diagnostics are off.
-    private(set) static var shared: DiagnosticsLog?
-
-    /// Turns diagnostics on in builds from Xcode and TestFlight.
-    static func start() async {
-        guard shared == nil, await isTestBuild() else { return }
-        shared = DiagnosticsLog()
-    }
-
-    private static func isTestBuild() async -> Bool {
-        #if DEBUG
-        return true
+    /// The log of this run of the app, or `nil` where diagnostics are off: everywhere but builds
+    /// from Xcode and the internal TestFlight builds, which are compiled with `TESTFLIGHT`.
+    static let shared: DiagnosticsLog? = {
+        #if DEBUG || TESTFLIGHT
+        DiagnosticsLog()
         #else
-        guard let transaction = try? await AppTransaction.shared else { return false }
-        return transaction.unsafePayloadValue.environment != .production
+        nil
         #endif
-    }
+    }()
 
     private struct Entry {
         let time: Date

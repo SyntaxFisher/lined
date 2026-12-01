@@ -1,8 +1,11 @@
 # Diagnostics reports
 
-Builds from Xcode and TestFlight keep the last minute of what happened on the canvas in memory, so
-that a tester can share exactly what they did when something went wrong. Builds from the App Store
-keep nothing and do not offer a report. Nothing leaves the device until the tester shares it.
+Builds from Xcode and internal TestFlight builds keep the last minute of what happened on the
+canvas in memory, so that a tester can share exactly what they did when something went wrong.
+Nothing leaves the device until the tester shares it. The log is compiled in for the `DEBUG`
+configuration and for archives made by `scripts/testflight-internal.py`, which adds the `TESTFLIGHT`
+condition; those archives are for internal testing only and can never reach the App Store. Any
+other build keeps nothing and offers no report.
 
 ## Sharing a report
 

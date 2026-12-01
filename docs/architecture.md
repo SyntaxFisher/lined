@@ -226,7 +226,7 @@ and `Sendable`.
 
 ## Diagnostics
 
-Builds from Xcode and TestFlight keep the last minute of canvas events in `DiagnosticsLog`, in
+Builds from Xcode and internal TestFlight builds keep the last minute of canvas events in `DiagnosticsLog`, in
 memory, and the notebook's title menu shares them with the ink of the pages in view as a zip
 archive. The canvas records an event only where the log exists, so App Store builds do no work for
 it. The report is described in [diagnostics.md](diagnostics.md).
