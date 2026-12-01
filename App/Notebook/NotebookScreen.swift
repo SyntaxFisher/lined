@@ -52,10 +52,10 @@ private struct NotebookEditor: View {
                 FloatingToolBar(model: toolBar)
             }
             .navigationTitle(title)
-            .toolbarTitleMenu {
-                RenameButton()
-            }
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    NotebookTitle(session: session)
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Undo", systemImage: "arrow.uturn.backward", action: session.undo)
                         .disabled(!session.canUndo)
@@ -133,12 +133,8 @@ private struct NotebookEditor: View {
         .ignoresSafeArea(.all, edges: [.horizontal, .bottom])
     }
 
-    private var title: Binding<String> {
-        Binding {
-            library.library.notebook(session.notebookID)?.title ?? ""
-        } set: { newTitle in
-            library.perform { try library.rename(.notebook(session.notebookID), to: newTitle) }
-        }
+    private var title: String {
+        library.library.notebook(session.notebookID)?.title ?? ""
     }
 }
 
