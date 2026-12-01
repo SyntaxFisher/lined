@@ -11,6 +11,7 @@ struct LinedApp: App {
                 LibraryRootView()
                     .environment(environment)
                     .environment(environment.library)
+                    .task { await DiagnosticsLog.start() }
             case .failure(let error):
                 ContentUnavailableView(
                     "Lined can't open your library",

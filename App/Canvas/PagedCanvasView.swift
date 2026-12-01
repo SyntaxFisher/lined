@@ -30,6 +30,8 @@ protocol PagedCanvasControlling: AnyObject {
     func scroll(to pageID: Page.ID, animated: Bool)
     /// Scrolls to the page unless part of it is already in view.
     func reveal(_ pageID: Page.ID)
+    /// What the canvas shows, for a diagnostics report.
+    func diagnosticsSnapshot() -> CanvasSnapshot
 }
 
 /// Scrolls and zooms the pages of a notebook as one continuous vertical stack and takes the handwriting.
@@ -60,6 +62,7 @@ final class PagedCanvasView: UIView {
             if oldValue.tool == .lasso, tools.tool != .lasso {
                 reportedInk = nil
             }
+            DiagnosticsLog.shared?.record("tools", tools)
         }
     }
 
@@ -600,6 +603,11 @@ final class PagedCanvasView: UIView {
         var strokes = canvas.drawing.strokes
         if let drawn = strokesDrawn(onTopOfReportedInkIn: strokes) {
             guard !drawn.isEmpty else { return }
+            if let log = DiagnosticsLog.shared {
+                for stroke in drawn {
+                    log.record("stroke", StrokeRecord(stroke, zoom: canvas.zoomScale))
+                }
+            }
             let steps = drawn.map { DocumentInk.strokesSplitAtPages([$0], layout: layout) ?? [$0] }
             let parts = steps.flatMap { $0 }
             if parts.map(\.id) != drawn.map(\.id) {
@@ -619,7 +627,11 @@ final class PagedCanvasView: UIView {
             strokes = split
             replaceInk(with: split)
         }
-        tellNotebook(inkRecord.compare(with: strokes, layout: layout, pageIDs: pageIDs))
+        let comparison = inkRecord.compare(with: strokes, layout: layout, pageIDs: pageIDs)
+        DiagnosticsLog.shared?.record("inkCompared", InkComparisonRecord(
+            tool: tools.tool, strokes: strokes.count, changedPages: comparison.changes.map(\.pageID)
+        ))
+        tellNotebook(comparison)
         reportedInk = (strokes.count, strokes.last?.id)
     }
 
@@ -757,9 +769,13 @@ final class PagedCanvasView: UIView {
     func snapToShape(_ line: [CGPoint]) -> Bool {
         let length = zip(line, line.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
         guard isToolInUse, shapeDrag == nil, length * canvas.zoomScale >= ShapeMetrics.shortestLength,
-              let pen = canvas.tool as? PKInkingTool,
-              let recognized = ShapeRecognizer.shape(for: line)
+              let pen = canvas.tool as? PKInkingTool
         else { return false }
+        let recognized = ShapeRecognizer.shape(for: line)
+        DiagnosticsLog.shared?.record("shapeHold", ShapeHoldRecord(
+            length: Rounded(length), zoom: Rounded(canvas.zoomScale, places: 3), shape: recognized.map { String(describing: $0) }
+        ))
+        guard let recognized else { return false }
         shapeSnap = nil
         let shape = snap(for: nil).snapped(recognized)
 
@@ -984,6 +1000,8 @@ final class PagedCanvasView: UIView {
 
     /// Where the eraser was when it last erased, in document points.
     private var lastEraserLocation: CGPoint?
+    /// Where the eraser has passed and how many strokes there were before, for a diagnostics report.
+    private var eraserTrace: (points: [CGPoint], strokesBefore: Int)?
     /// The ink while the eraser is down. Nothing else changes the canvas's ink while a tool is in use.
     private var inkEraser: InkEraser?
     private let strokePoints = StrokePoints()
@@ -998,13 +1016,24 @@ final class PagedCanvasView: UIView {
                 hasErased = true
                 deselectShape()
                 inkEraser = InkEraser(strokes: canvas.drawing.strokes, points: strokePoints)
+                if DiagnosticsLog.shared != nil {
+                    eraserTrace = ([], canvas.drawing.strokes.count)
+                }
                 onToolBegin?()
             }
             eraserIndicator.show(at: gesture.location(in: self), diameter: tools.eraserDiameter)
             let location = gesture.location(in: pagesView)
+            eraserTrace?.points.append(location)
             erase(from: lastEraserLocation ?? location, to: location)
             lastEraserLocation = location
         default:
+            if let trace = eraserTrace {
+                DiagnosticsLog.shared?.record("eraser", EraserRecord(
+                    diameter: Rounded(tools.eraserDiameter), zoom: Rounded(canvas.zoomScale, places: 3),
+                    points: trace.points.map(\.diagnostics), strokesBefore: trace.strokesBefore, strokesAfter: canvas.drawing.strokes.count
+                ))
+                eraserTrace = nil
+            }
             eraserIndicator.hide()
             lastEraserLocation = nil
             inkEraser = nil
@@ -1039,16 +1068,23 @@ final class PagedCanvasView: UIView {
     ///   - stroke: The stroke as the pen drew it.
     ///   - parts: The strokes it became at the edges of the pages it crosses.
     private func eraseScribbled(by stroke: PKStroke, drawnAs parts: [PKStroke]) {
-        guard stroke.shape == nil,
-              let scribble = Scribble(stroke.shownPoints, stretch: ScribbleMetrics.stretch / canvas.zoomScale, width: stroke.lineWidthInDrawing)
-        else { return }
+        guard stroke.shape == nil else { return }
+        let line = stroke.shownPoints
+        let stretch = ScribbleMetrics.stretch / canvas.zoomScale
+        let scribble = Scribble(line, stretch: stretch, width: stroke.lineWidthInDrawing)
         let strokes = canvas.drawing.strokes
         let partIDs = Set(parts.map(\.id))
-        guard let firstPart = strokes.firstIndex(where: { partIDs.contains($0.id) }) else { return }
-        let covered = strokes[..<firstPart].filter { beneath in
-            beneath.renderBounds.intersects(scribble.bounds)
-                && scribble.covers(beneath.shownPoints, width: beneath.lineWidthInDrawing)
+        let beneath: [(PKStroke, Scribble.Coverage)] = if let scribble, let firstPart = strokes.firstIndex(where: { partIDs.contains($0.id) }) {
+            strokes[..<firstPart]
+                .filter { $0.renderBounds.intersects(scribble.bounds) }
+                .map { ($0, scribble.coverage(of: $0.shownPoints, width: $0.lineWidthInDrawing)) }
+        } else {
+            []
         }
+        DiagnosticsLog.shared?.record("scribble", ScribbleRecord(
+            stroke: stroke.id, measure: Scribble.measure(line, stretch: stretch), stretch: stretch, beneath: beneath
+        ))
+        let covered = beneath.filter { $0.1.isCovered }.map(\.0)
         guard !covered.isEmpty else { return }
 
         let erased = Set(covered.map(\.id)).union(partIDs)
@@ -1190,6 +1226,16 @@ extension PagedCanvasView: PagedCanvasControlling {
         guard let index = indexByPageID[pageID], !layout.frame(ofPageAt: index).intersects(visibleRect) else { return }
         scroll(to: pageID, animated: true)
     }
+
+    func diagnosticsSnapshot() -> CanvasSnapshot {
+        CanvasSnapshot(
+            zoom: Rounded(canvas.zoomScale, places: 3),
+            documentScale: Rounded(Self.documentScale),
+            visibleRect: visibleRect.diagnostics,
+            pageFrames: pages.indices.map { layout.frame(ofPageAt: $0).diagnostics },
+            tools: tools
+        )
+    }
 }
 
 extension PagedCanvasView: PKCanvasViewDelegate {
@@ -1254,6 +1300,7 @@ extension PagedCanvasView: PKCanvasViewDelegate {
     }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        DiagnosticsLog.shared?.record("zoom", ["scale": Rounded(scale, places: 3)])
         isZooming = false
         settle()
         showArrivedInk()
@@ -1262,6 +1309,7 @@ extension PagedCanvasView: PKCanvasViewDelegate {
 
 extension PagedCanvasView: UIPencilInteractionDelegate {
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        DiagnosticsLog.shared?.record("pencilTap", ["preferredAction": UIPencilInteraction.preferredTapAction.rawValue])
         switch UIPencilInteraction.preferredTapAction {
         case .switchEraser: onPencilShortcut?(.toggleEraser)
         case .switchPrevious: onPencilShortcut?(.selectPreviousTool)

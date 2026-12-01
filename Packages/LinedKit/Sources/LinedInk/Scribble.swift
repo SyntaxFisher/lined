@@ -9,9 +9,7 @@ import CoreGraphics
 public struct Scribble: Sendable {
     private enum Tolerance {
         static let reversals = 4
-        /// How much of the line runs along the direction it goes back and forth in, from 0 for a
-        /// circle to 1 for a line that runs straight back and forth. Below this, the line goes round
-        /// like a circle rather than back and forth.
+        /// Below this much back and forth, the line goes round like a circle.
         static let backAndForth: CGFloat = 0.4
         static let samplesPerStretch: CGFloat = 6
         static let sampleLimit = 4000
@@ -29,28 +27,60 @@ public struct Scribble: Sendable {
     private let reach: CGFloat
     public let bounds: CGRect
 
+    /// What tells a line apart as a scribble.
+    public struct Measure: Sendable, Equatable {
+        public let length: CGFloat
+        /// How much of the line runs along the direction it goes back and forth in, from 0 for a
+        /// circle to 1 for a line that runs straight back and forth.
+        public let backAndForth: CGFloat
+        /// How often the line turns back along that direction, each time after running a stretch.
+        public let reversals: Int
+
+        public var isScribble: Bool {
+            backAndForth >= Tolerance.backAndForth && reversals >= Tolerance.reversals
+        }
+    }
+
+    /// How much of a stroke lies under a scribble.
+    public struct Coverage: Sendable, Equatable {
+        /// The part of the stroke's line that lies in the scribble's area.
+        public let part: CGFloat
+        /// Whether the scribble's line touches the stroke's line, or `nil` where too little of the
+        /// stroke lies in the scribble's area for that to matter.
+        public let isCrossed: Bool?
+
+        public var isCovered: Bool {
+            part >= Tolerance.coveredPart || (part >= Tolerance.crossedPart && isCrossed == true)
+        }
+    }
+
     /// - Parameters:
     ///   - line: The points of the line as drawn.
     ///   - stretch: How far the line must run before a turn back counts.
     ///   - width: The width of the line.
-    /// - Returns: `nil` when the line does not turn back often enough to be a scribble.
+    /// - Returns: `nil` when the line does not go back and forth often enough to be a scribble.
     public init?(_ line: [CGPoint], stretch: CGFloat, width: CGFloat) {
-        let length = zip(line, line.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
-        guard stretch > 0, length >= stretch * CGFloat(Tolerance.reversals + 1) else { return nil }
-        let count = min(Tolerance.sampleLimit, Int(length / stretch * Tolerance.samplesPerStretch) + 1)
-        let points = ShapeRecognizer.resampled(line, length: length, count: count)
-        let spacing = length / CGFloat(count - 1)
-        guard Self.reversals(in: points, stretch: stretch) >= Tolerance.reversals else { return nil }
+        guard let samples = Samples(line, stretch: stretch), Self.measure(samples, stretch: stretch).isScribble else { return nil }
+        self.line = samples.points
+        hull = Self.convexHull(of: samples.points)
+        reach = width / 2 + samples.spacing / 2
+        bounds = samples.points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -reach, dy: -reach)
+    }
 
-        self.line = points
-        hull = Self.convexHull(of: points)
-        reach = width / 2 + spacing / 2
-        bounds = points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -reach, dy: -reach)
+    /// Measures `line` the way a scribble is told apart, whether or not it is one.
+    public static func measure(_ line: [CGPoint], stretch: CGFloat) -> Measure {
+        guard let samples = Samples(line, stretch: stretch) else { return Measure(length: 0, backAndForth: 0, reversals: 0) }
+        return measure(samples, stretch: stretch)
     }
 
     /// Whether the scribble takes away a stroke whose line runs through `points` with `width`.
     public func covers(_ points: [CGPoint], width: CGFloat) -> Bool {
-        guard let first = points.first else { return false }
+        coverage(of: points, width: width).isCovered
+    }
+
+    /// How much of a stroke whose line runs through `points` with `width` lies under the scribble.
+    public func coverage(of points: [CGPoint], width: CGFloat) -> Coverage {
+        guard let first = points.first else { return Coverage(part: 0, isCrossed: nil) }
         let margin = reach + width / 2
         var total: CGFloat = 0
         var inside: CGFloat = 0
@@ -62,15 +92,39 @@ public struct Scribble: Sendable {
             }
         }
         let part = total > 0 ? inside / total : (contains(first, margin: margin) ? 1 : 0)
-        if part >= Tolerance.coveredPart { return true }
-        guard part >= Tolerance.crossedPart else { return false }
-        return points.contains { point in line.contains { $0.distance(to: point) <= margin } }
+        guard part >= Tolerance.crossedPart, part < Tolerance.coveredPart else { return Coverage(part: part, isCrossed: nil) }
+        let isCrossed = points.contains { point in line.contains { $0.distance(to: point) <= margin } }
+        return Coverage(part: part, isCrossed: isCrossed)
+    }
+
+    /// The line evenly sampled, a few times per stretch.
+    private struct Samples {
+        let points: [CGPoint]
+        let spacing: CGFloat
+
+        init?(_ line: [CGPoint], stretch: CGFloat) {
+            let length = zip(line, line.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+            guard stretch > 0, length > 0 else { return nil }
+            let count = max(2, min(Tolerance.sampleLimit, Int(length / stretch * Tolerance.samplesPerStretch) + 1))
+            points = ShapeRecognizer.resampled(line, length: length, count: count)
+            spacing = length / CGFloat(count - 1)
+        }
+
+        var length: CGFloat { spacing * CGFloat(points.count - 1) }
+    }
+
+    private static func measure(_ samples: Samples, stretch: CGFloat) -> Measure {
+        let (direction, backAndForth) = backAndForthDirection(of: samples.points)
+        return Measure(
+            length: samples.length,
+            backAndForth: backAndForth,
+            reversals: reversals(in: samples.points, along: direction, stretch: stretch)
+        )
     }
 
     /// How often the line turns back along the direction it goes back and forth in, each time after
     /// running at least a stretch along it.
-    private static func reversals(in points: [CGPoint], stretch: CGFloat) -> Int {
-        guard let axis = backAndForthDirection(of: points) else { return 0 }
+    private static func reversals(in points: [CGPoint], along axis: CGVector, stretch: CGFloat) -> Int {
         var count = 0
         var heading: CGFloat = 0
         var farthest = points[0].x * axis.dx + points[0].y * axis.dy
@@ -92,9 +146,9 @@ public struct Scribble: Sendable {
         return count
     }
 
-    /// The direction the line goes back and forth in, as a unit vector, or `nil` when it does not
-    /// keep to one: the mean of the directions of its pieces, in which a piece and its reverse agree.
-    private static func backAndForthDirection(of points: [CGPoint]) -> CGVector? {
+    /// The direction the line goes back and forth in, as a unit vector, and how much of the line runs
+    /// along it: the mean of the directions of its pieces, in which a piece and its reverse agree.
+    private static func backAndForthDirection(of points: [CGPoint]) -> (CGVector, CGFloat) {
         var sum = CGVector.zero
         var length: CGFloat = 0
         for (start, end) in zip(points, points.dropFirst()) {
@@ -105,9 +159,8 @@ public struct Scribble: Sendable {
             sum.dy += piece * sin(2 * angle)
             length += piece
         }
-        guard length > 0, hypot(sum.dx, sum.dy) / length >= Tolerance.backAndForth else { return nil }
         let angle = atan2(sum.dy, sum.dx) / 2
-        return CGVector(dx: cos(angle), dy: sin(angle))
+        return (CGVector(dx: cos(angle), dy: sin(angle)), length > 0 ? hypot(sum.dx, sum.dy) / length : 0)
     }
 
     /// Whether `point` lies in the scribble's area or within `margin` of it.

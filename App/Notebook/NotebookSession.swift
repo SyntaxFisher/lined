@@ -212,6 +212,7 @@ final class NotebookSession: NotebookHistory {
     func undo() {
         canvas?.reportPendingInk()
         if let changes = history.undo() {
+            DiagnosticsLog.shared?.record("undo", HistoryStepRecord(changes))
             restore(changes)
         }
     }
@@ -219,6 +220,7 @@ final class NotebookSession: NotebookHistory {
     func redo() {
         canvas?.reportPendingInk()
         if let changes = history.redo() {
+            DiagnosticsLog.shared?.record("redo", HistoryStepRecord(changes))
             restore(changes)
         }
     }
@@ -226,6 +228,19 @@ final class NotebookSession: NotebookHistory {
     private func refreshUndoAvailability() {
         if canUndo != history.canUndo { canUndo = history.canUndo }
         if canRedo != history.canRedo { canRedo = history.canRedo }
+    }
+
+    // MARK: Diagnostics
+
+    /// What the canvas shows, with all that was drawn reported first.
+    func canvasSnapshotForDiagnostics() -> CanvasSnapshot? {
+        canvas?.reportPendingInk()
+        return canvas?.diagnosticsSnapshot()
+    }
+
+    /// The ink of a page, in page points.
+    func drawing(of pageID: Page.ID) async -> PKDrawing {
+        await ink.drawing(for: pageID)
     }
 
     // MARK: Thumbnails

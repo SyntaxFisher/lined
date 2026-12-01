@@ -1,0 +1,36 @@
+# Diagnostics reports
+
+Builds from Xcode and TestFlight keep the last minute of what happened on the canvas in memory, so
+that a tester can share exactly what they did when something went wrong. Builds from the App Store
+keep nothing and do not offer a report. Nothing leaves the device until the tester shares it.
+
+## Sharing a report
+
+Tap the notebook's name at the top and choose Share Diagnostics. The share sheet offers the zip
+archive to any app, such as Files, Mail or a chat.
+
+## What a report holds
+
+- `report.json`: the app's version and build, the device and system, the notebook's pages, and
+  what the canvas shows: zoom, visible area and page frames in document points, and the tools.
+- `events.jsonl`: one event per line, each with `time` (seconds since 1970), `kind` and `details`:
+  - `stroke`: each point of a stroke the pen drew, as x and y in document points, seconds since
+    the stroke began, force, azimuth and altitude, with the zoom it was drawn at.
+  - `scribble`: how the stroke measured as a scribble, and for each stroke beneath a scribble how
+    much of it lay under it and whether it was taken away.
+  - `shapeHold`: the pen held still, and the shape the line was read as, if any.
+  - `eraser`: the places the eraser passed and how many strokes there were before and after.
+  - `inkCompared`: the ink changed by anything but drawing, such as the eraser or the lasso.
+  - `undo`, `redo`, `tools`, `zoom` and `pencilTap`.
+- `pages/`: the ink of the pages in view as PencilKit data in page points, and as a picture.
+
+## Reading a report
+
+```sh
+scripts/diagnostics-report.py <report.zip>
+scripts/diagnostics-report.py <report.zip> --svg strokes.svg
+scripts/diagnostics-report.py <report.zip> --points 3
+```
+
+The first prints a timeline of the events, the second draws the strokes over the page outlines,
+and the third prints a stroke's points in screen points as a Swift array for a test.

@@ -9,6 +9,8 @@ builds them. Builds come from any clean, pushed branch and are never submitted o
 - The source is a clean commit pushed to origin, on any branch.
 - Never submit, publish or tag such a build, and never select it for an App Store version.
 - TestFlight notifies the testers itself when a build is ready; no other message is needed.
+- Testers can share what they did on the canvas in the last minute as a diagnostics report; see
+  [diagnostics.md](diagnostics.md).
 
 ## Steps
 

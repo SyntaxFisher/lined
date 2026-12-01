@@ -84,6 +84,33 @@ struct ScribbleTests {
         #expect(Scribble(circle, stretch: 10, width: 2) == nil)
     }
 
+    @Test func aMeasureTellsWhyALineIsOrIsNoScribble() {
+        let zigzag = Scribble.measure(Hand.zigzag(x: 100, top: 100, bottom: 130, strokes: 8), stretch: 10)
+        #expect(zigzag.isScribble)
+        #expect(zigzag.reversals == 7)
+        #expect(zigzag.backAndForth > 0.9)
+
+        let circle = Scribble.measure((0...300).map { CGPoint(x: 30 * cos(CGFloat($0) * 0.07), y: 30 * sin(CGFloat($0) * 0.07)) }, stretch: 10)
+        #expect(!circle.isScribble)
+        #expect(circle.backAndForth < 0.1)
+
+        #expect(Scribble.measure([CGPoint(x: 1, y: 1)], stretch: 10) == Scribble.Measure(length: 0, backAndForth: 0, reversals: 0))
+    }
+
+    @Test func aCoverageTellsHowMuchOfAStrokeLiesUnderTheScribble() throws {
+        let scribble = try #require(Scribble(Hand.zigzag(x: 100, top: 100, bottom: 130, strokes: 10), stretch: 10, width: 2))
+
+        let beneath = scribble.coverage(of: Hand.line(from: CGPoint(x: 110, y: 110), to: CGPoint(x: 140, y: 120)), width: 2)
+        #expect(beneath.part == 1)
+        #expect(beneath.isCovered)
+        let crossed = scribble.coverage(of: Hand.line(from: CGPoint(x: 130, y: 50), to: CGPoint(x: 130, y: 128)), width: 2)
+        #expect(crossed.part < 0.5)
+        #expect(crossed.isCrossed == true)
+        #expect(crossed.isCovered)
+        let apart = scribble.coverage(of: Hand.line(from: CGPoint(x: 300, y: 110), to: CGPoint(x: 340, y: 110)), width: 2)
+        #expect(apart == Scribble.Coverage(part: 0, isCrossed: nil))
+    }
+
     @Test func aLineThatGoesRoundAgainAndAgainIsNoScribble() {
         let circles = (0...300).map { CGPoint(x: 200 + 30 * cos(CGFloat($0) * 0.07), y: 200 + 30 * sin(CGFloat($0) * 0.07)) }
         #expect(Scribble(circles, stretch: 10, width: 2) == nil)
