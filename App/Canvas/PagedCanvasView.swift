@@ -54,7 +54,12 @@ final class PagedCanvasView: UIView {
 
     var tools = ToolSettings() {
         didSet {
-            if tools != oldValue { applyTool() }
+            guard tools != oldValue else { return }
+            applyTool()
+            // A selection that the lasso leaves behind is put down when the tool changes.
+            if oldValue.tool == .lasso, tools.tool != .lasso {
+                reportedInk = nil
+            }
         }
     }
 
@@ -123,7 +128,7 @@ final class PagedCanvasView: UIView {
     /// The strokes of the canvas when the record last agreed with all of them: how many there were
     /// and which was the last. Strokes drawn since lie on top of these and are told apart by that,
     /// without a look at the rest of the ink. `nil` when more than drawing may have changed the ink.
-    private var reportedInk: (count: Int, lastID: UUID?)?
+    private var reportedInk: (count: Int, lastID: UUID?)? = (0, nil)
     /// Runs while the ink settles after a tool was used or the ink has changed.
     private var inkSettling: Task<Void, Never>?
     private var hasErased = false
@@ -681,8 +686,6 @@ final class PagedCanvasView: UIView {
         if isErasing {
             strokePoints.prepare(for: canvas.drawing.strokes)
         }
-        // A selection that the lasso leaves behind is put down when the tool changes.
-        reportedInk = nil
         applySelectionGestures()
         eraserIndicator.hide()
     }

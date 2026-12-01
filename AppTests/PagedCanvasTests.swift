@@ -16,8 +16,11 @@ private final class CanvasHarness: PagedCanvasDelegate {
     let layout: PageStackLayout
     private(set) var reports: [[PageInkChange]] = []
     private let window: UIWindow
+    /// The ink the notebook holds for each page, by index, in page points.
+    private let storedInk: [Int: [PKStroke]]
 
-    init(pageCount: Int = 3) async throws {
+    init(pageCount: Int = 3, storedInk: [Int: [PKStroke]] = [:]) async throws {
+        self.storedInk = storedInk
         pages = (0..<pageCount).map { _ in Page(size: PageSize.a4(.portrait), background: .paper(.squared)) }
         layout = PageStackLayout(pageSizes: pages.map(\.size.cgSize), scale: PagedCanvasView.documentScale)
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -68,7 +71,9 @@ private final class CanvasHarness: PagedCanvasDelegate {
         page.backgroundRenderer { _ in nil }
     }
 
-    func ink(for pageID: Page.ID) async -> [PKStroke] { [] }
+    func ink(for pageID: Page.ID) async -> [PKStroke] {
+        pages.firstIndex { $0.id == pageID }.flatMap { storedInk[$0] } ?? []
+    }
     func canvasDidEndDisplayingInk(of pageID: Page.ID) {}
     func canvasDidChangeInk(_ changes: [PageInkChange]) { reports.append(changes) }
     func canvasDidShowPage(at index: Int) {}
@@ -302,6 +307,32 @@ struct PagedCanvasTests {
         // brings the ink back with the scribble on it first.
         #expect(canvas.reports.count == 6)
         #expect(canvas.reports.suffix(2).map { $0.map(\.after.count) } == [[5], [1]])
+    }
+
+    @Test func aScribbleRightAfterAnotherToolWasPickedStillTakesAwayTheInk() async throws {
+        let canvas = try await CanvasHarness()
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        let letter = PKStroke.line(from: CGPoint(x: first.minX + 200, y: first.minY + 300), to: CGPoint(x: first.minX + 200, y: first.minY + 360))
+        try await canvas.draw(letter)
+
+        canvas.view.tools.select(.eraser)
+        canvas.view.tools.select(.pen)
+        try await canvas.draw(Self.scribble(x: first.minX + 190, top: first.minY + 290, bottom: first.minY + 370))
+
+        #expect(canvas.canvas.drawing.strokes.isEmpty)
+    }
+
+    @Test func aScribbleAsTheFirstStrokeOverStoredInkTakesItAway() async throws {
+        let letter = PKStroke.line(from: CGPoint(x: 100, y: 150), to: CGPoint(x: 100, y: 180))
+        let canvas = try await CanvasHarness(storedInk: [0: [letter]])
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        #expect(canvas.canvas.drawing.strokes.count == 1)
+
+        try await canvas.draw(Self.scribble(x: first.minX + 190, top: first.minY + 290, bottom: first.minY + 370))
+
+        #expect(canvas.canvas.drawing.strokes.isEmpty)
     }
 
     @Test func aScribbleOverEmptyPaperStaysAsDrawn() async throws {
