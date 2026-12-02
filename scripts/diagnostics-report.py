@@ -60,7 +60,7 @@ def describe(event, zoom_fallback):
                 f"length {details['length']}, stroke {details['stroke'][:8]}")
         for beneath in details['beneath']:
             mark = 'covered' if beneath['isCovered'] else 'left'
-            crossed = '' if beneath['isCrossed'] is None else f", crossed {beneath['isCrossed']}"
+            crossed = '' if beneath.get('isCrossed') is None else f", crossed {beneath['isCrossed']}"
             text += f"\n{'':24}{mark} {beneath['stroke'][:8]}: part {beneath['part']}{crossed}"
         return text
     if kind == 'eraser':

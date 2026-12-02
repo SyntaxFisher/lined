@@ -56,6 +56,11 @@ class ReportTests(unittest.TestCase):
         self.assertIn('scribble: 2 reversals', scribble)
         self.assertIn('covered 12345678: part 0.3, crossed True', scribble)
 
+    def test_tells_a_stroke_beneath_that_was_too_far_out_to_ask_whether_it_was_crossed(self):
+        beneath = {'stroke': '87654321-0000', 'part': 0.1, 'isCovered': False}
+        scribble = {**SCRIBBLE, 'details': {**SCRIBBLE['details'], 'beneath': [beneath]}}
+        self.assertIn('left 87654321: part 0.1\n', report.describe(scribble, 1) + '\n')
+
     def test_gives_a_stroke_as_screen_points_from_its_start(self):
         self.assertIn('(0.0, 0.0), (0.0, 60.0), (8.0, 0.0)', report.swift_points(STROKE))
 
