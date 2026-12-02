@@ -3,14 +3,14 @@ import CoreGraphics
 /// A line scribbled back and forth over ink to take it away.
 ///
 /// A scribble runs back and forth along one direction again and again, each time for at least a
-/// stretch, however round or sharp it turns. Writing turns back too, in letters like m or w, but
-/// seldom as often in one line along one direction, and a scribble takes away only strokes that lie
-/// in the area it covers.
+/// stretch, in sharp turns or narrow loops. Writing turns back too, in letters like m, w or l, but
+/// its round arches and loops and the strokes joining them run across that direction much more,
+/// and a scribble takes away only strokes that lie in the area it covers.
 public struct Scribble: Sendable {
     private enum Tolerance {
         static let reversals = 4
-        /// Below this much back and forth, the line goes round like a circle.
-        static let backAndForth: CGFloat = 0.4
+        /// Below this much back and forth, the line goes round like a circle or joined-up writing.
+        static let backAndForth: CGFloat = 0.6
         static let samplesPerStretch: CGFloat = 6
         static let sampleLimit = 4000
         /// A stroke is covered when this part of its line lies in the scribble's area,
@@ -19,8 +19,9 @@ public struct Scribble: Sendable {
         static let crossedPart: CGFloat = 0.25
     }
 
-    /// The line, evenly sampled.
-    private let line: [CGPoint]
+    /// The line from its first turn back to its last, evenly sampled: the scribbling itself, without
+    /// the way into it and out of it.
+    private let turning: ArraySlice<CGPoint>
     /// The area the scribble covers: the corners of its convex hull, each edge with the area on its left.
     private let hull: [CGPoint]
     /// How close the scribble's line comes to a point it touches: half its width and the gap between samples.
@@ -60,8 +61,10 @@ public struct Scribble: Sendable {
     ///   - width: The width of the line.
     /// - Returns: `nil` when the line does not go back and forth often enough to be a scribble.
     public init?(_ line: [CGPoint], stretch: CGFloat, width: CGFloat) {
-        guard let samples = Samples(line, stretch: stretch), Self.measure(samples, stretch: stretch).isScribble else { return nil }
-        self.line = samples.points
+        guard let samples = Samples(line, stretch: stretch) else { return nil }
+        let (measure, turns) = Self.measure(samples, stretch: stretch)
+        guard measure.isScribble, let first = turns.first, let last = turns.last else { return nil }
+        turning = samples.points[first...last]
         hull = Self.convexHull(of: samples.points)
         reach = width / 2 + samples.spacing / 2
         bounds = samples.points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -reach, dy: -reach)
@@ -70,7 +73,7 @@ public struct Scribble: Sendable {
     /// Measures `line` the way a scribble is told apart, whether or not it is one.
     public static func measure(_ line: [CGPoint], stretch: CGFloat) -> Measure {
         guard let samples = Samples(line, stretch: stretch) else { return Measure(length: 0, backAndForth: 0, reversals: 0) }
-        return measure(samples, stretch: stretch)
+        return measure(samples, stretch: stretch).measure
     }
 
     /// Whether the scribble takes away a stroke whose line runs through `points` with `width`.
@@ -93,7 +96,7 @@ public struct Scribble: Sendable {
         }
         let part = total > 0 ? inside / total : (contains(first, margin: margin) ? 1 : 0)
         guard part >= Tolerance.crossedPart, part < Tolerance.coveredPart else { return Coverage(part: part, isCrossed: nil) }
-        let isCrossed = points.contains { point in line.contains { $0.distance(to: point) <= margin } }
+        let isCrossed = points.contains { point in turning.contains { $0.distance(to: point) <= margin } }
         return Coverage(part: part, isCrossed: isCrossed)
     }
 
@@ -113,37 +116,35 @@ public struct Scribble: Sendable {
         var length: CGFloat { spacing * CGFloat(points.count - 1) }
     }
 
-    private static func measure(_ samples: Samples, stretch: CGFloat) -> Measure {
+    /// The measure of the line, and the indices of the samples where it turns back.
+    private static func measure(_ samples: Samples, stretch: CGFloat) -> (measure: Measure, turns: [Int]) {
         let (direction, backAndForth) = backAndForthDirection(of: samples.points)
-        return Measure(
-            length: samples.length,
-            backAndForth: backAndForth,
-            reversals: reversals(in: samples.points, along: direction, stretch: stretch)
-        )
+        let turns = turns(in: samples.points, along: direction, stretch: stretch)
+        return (Measure(length: samples.length, backAndForth: backAndForth, reversals: turns.count), turns)
     }
 
-    /// How often the line turns back along the direction it goes back and forth in, each time after
-    /// running at least a stretch along it.
-    private static func reversals(in points: [CGPoint], along axis: CGVector, stretch: CGFloat) -> Int {
-        var count = 0
+    /// Where the line turns back along the direction it goes back and forth in, each time after
+    /// running at least a stretch along it: the indices of the points farthest along before each turn.
+    private static func turns(in points: [CGPoint], along axis: CGVector, stretch: CGFloat) -> [Int] {
+        var turns: [Int] = []
         var heading: CGFloat = 0
-        var farthest = points[0].x * axis.dx + points[0].y * axis.dy
-        for point in points.dropFirst() {
+        var farthest = (index: 0, position: points[0].x * axis.dx + points[0].y * axis.dy)
+        for (index, point) in points.enumerated().dropFirst() {
             let position = point.x * axis.dx + point.y * axis.dy
             if heading == 0 {
-                if abs(position - farthest) >= stretch {
-                    heading = position > farthest ? 1 : -1
-                    farthest = position
+                if abs(position - farthest.position) >= stretch {
+                    heading = position > farthest.position ? 1 : -1
+                    farthest = (index, position)
                 }
-            } else if (position - farthest) * heading > 0 {
-                farthest = position
-            } else if abs(position - farthest) >= stretch {
-                count += 1
+            } else if (position - farthest.position) * heading > 0 {
+                farthest = (index, position)
+            } else if abs(position - farthest.position) >= stretch {
+                turns.append(farthest.index)
                 heading = -heading
-                farthest = position
+                farthest = (index, position)
             }
         }
-        return count
+        return turns
     }
 
     /// The direction the line goes back and forth in, as a unit vector, and how much of the line runs

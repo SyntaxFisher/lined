@@ -183,9 +183,12 @@ really is, so a point comes away again as soon as it is moved out of reach.
 A stroke of the pen that goes back and forth again and again over ink takes away the strokes it
 covers, and itself. `Scribble` in `LinedInk` decides both: a line is a scribble when it keeps mostly
 to one direction and turns back along it at least four times, each time after running a stretch of
-ten points on the screen there, whether it turns sharply or in a round loop, and it covers
-a stroke when half of the stroke's line lies in the scribble's convex hull, or a quarter where the
-scribble also crosses it. A scribble over nothing stays as drawn.
+ten points on the screen there, in sharp turns or narrow loops. Joined-up writing turns back as
+often in words like "all" or "mm", but its round arches and loops and the strokes joining them keep
+it well below the share of the line a scribble runs along that direction. A scribble covers a stroke
+when half of the stroke's line lies in its convex hull, or a quarter where the line between its
+first and last turn crosses it, so that the way into a scribble takes nothing away on its own. A
+scribble over nothing stays as drawn.
 
 The canvas looks at a stroke once it has reported it as drawn, so that taking the ink away is a
 step of its own: undoing it brings the ink back with the scribble on it, and undoing again takes

@@ -60,6 +60,22 @@ private enum Hand {
         (18.9, 59.8), (11.8, 82.7),
     ].map { CGPoint(x: $0.0, y: $0.1) }
 
+    /// The word "all" written joined up in one stroke, led in from the middle bar of an F, as an
+    /// Apple Pencil drew it, in screen points.
+    static let joinedUpAll: [CGPoint] = [
+        (0, 0), (1, 4), (4, 5), (9, 5), (12, 5), (16, 5), (20, 4), (24, 2), (28, 1), (32, 0),
+        (39, -2), (39, 2), (39, 5), (37, 6), (34, 4), (30, 4), (28, 6), (27, 11), (26, 14), (26, 18),
+        (26, 21), (29, 24), (34, 23), (36, 20), (40, 15), (42, 10), (45, 6), (47, 1), (46, 1), (44, 6),
+        (43, 9), (42, 12), (42, 16), (42, 20), (42, 24), (46, 26), (49, 25), (53, 22), (58, 17), (63, 12),
+        (68, 7), (72, 2), (76, -3), (80, -8), (83, -12), (86, -17), (88, -22), (90, -27), (91, -32), (91, -36),
+        (91, -41), (91, -44), (90, -48), (89, -52), (86, -54), (83, -50), (81, -48), (79, -44), (77, -39), (75, -34),
+        (73, -28), (70, -21), (68, -13), (67, -5), (66, 2), (66, 8), (66, 13), (66, 18), (67, 21), (68, 24),
+        (71, 27), (76, 28), (80, 27), (84, 24), (89, 20), (93, 15), (98, 10), (105, 3), (110, -4), (114, -10),
+        (118, -18), (121, -24), (123, -29), (124, -35), (124, -40), (123, -45), (121, -49), (119, -51), (115, -50), (111, -46),
+        (107, -39), (102, -31), (98, -22), (94, -12), (91, 0), (90, 11), (91, 19), (94, 25), (98, 27), (102, 28),
+        (108, 28), (114, 26), (121, 22), (129, 16), (133, 14),
+    ].map { CGPoint(x: $0.0, y: $0.1) }
+
     static func line(from start: CGPoint, to end: CGPoint) -> [CGPoint] {
         (0...20).map { start.interpolated(to: end, by: CGFloat($0) / 20) }
     }
@@ -72,7 +88,6 @@ struct ScribbleTests {
 
     @Test func turnsBackCountHoweverRoundTheyAre() {
         #expect(Scribble(Hand.loops(3, x: 100, top: 100, bottom: 140), stretch: 10, width: 2) != nil)
-        #expect(Scribble(Hand.loops(3, x: 100, top: 100, bottom: 140, radius: 10), stretch: 10, width: 2) != nil)
         #expect(Scribble(Hand.narrowLoops, stretch: 10, width: 2) != nil)
     }
 
@@ -111,6 +126,13 @@ struct ScribbleTests {
         #expect(apart == Scribble.Coverage(part: 0, isCrossed: nil))
     }
 
+    @Test func joinedUpWritingIsNoScribble() {
+        #expect(Scribble(Hand.joinedUpAll, stretch: 10, width: 2) == nil)
+        #expect(Scribble(Hand.arches(6, x: 100, baseline: 120), stretch: 10, width: 2) == nil)
+        // Wide loops, like a row of the letter e.
+        #expect(Scribble(Hand.loops(3, x: 100, top: 100, bottom: 140, radius: 10), stretch: 10, width: 2) == nil)
+    }
+
     @Test func aLineThatGoesRoundAgainAndAgainIsNoScribble() {
         let circles = (0...300).map { CGPoint(x: 200 + 30 * cos(CGFloat($0) * 0.07), y: 200 + 30 * sin(CGFloat($0) * 0.07)) }
         #expect(Scribble(circles, stretch: 10, width: 2) == nil)
@@ -138,5 +160,15 @@ struct ScribbleTests {
         #expect(!scribble.covers(Hand.arches(2, x: 162, baseline: 128), width: 2))
         #expect(!scribble.covers(Hand.line(from: CGPoint(x: 20, y: 115), to: CGPoint(x: 400, y: 115)), width: 2))
         #expect(!scribble.covers(Hand.arches(3, x: 100, baseline: 170), width: 2))
+    }
+
+    @Test func aScribbleLeavesWhatOnlyItsWayInCrosses() throws {
+        let wayIn = Hand.line(from: CGPoint(x: 70, y: 118), to: CGPoint(x: 100, y: 130)).dropLast()
+        let scribble = try #require(Scribble(wayIn + Hand.zigzag(x: 100, top: 100, bottom: 130, strokes: 8), stretch: 10, width: 2))
+
+        let stem = scribble.coverage(of: Hand.line(from: CGPoint(x: 84, y: 95), to: CGPoint(x: 84, y: 150)), width: 2)
+        #expect(stem.part >= 0.25)
+        #expect(stem.isCrossed == false)
+        #expect(!stem.isCovered)
     }
 }
