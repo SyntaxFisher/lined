@@ -136,11 +136,11 @@ struct PagedCanvasTests {
         }
 
         canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
-        #expect(canvas.view.snapToShape(wobblyCircle))
+        #expect(canvas.view.cleanHeldLine(wobblyCircle))
         // The shape is in the pen's hand until the pen lifts, and no step before that.
         try await canvas.settle()
         #expect(canvas.reports.isEmpty)
-        canvas.view.releaseShape()
+        canvas.view.releaseHeldLine()
         try await canvas.settle()
 
         let shown = canvas.canvas.drawing
@@ -163,11 +163,11 @@ struct PagedCanvasTests {
         let line = (0...50).map { CGPoint(x: start.x + CGFloat($0) * 6, y: start.y + 3 * sin(CGFloat($0) / 4)) }
 
         canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
-        #expect(canvas.view.snapToShape(line))
+        #expect(canvas.view.cleanHeldLine(line))
         let end = try #require(line.last)
-        canvas.view.pullShape(from: end, to: CGPoint(x: start.x + 150, y: start.y + 150))
-        canvas.view.pullShape(from: end, to: CGPoint(x: start.x, y: start.y + 500))
-        canvas.view.releaseShape()
+        canvas.view.pullHeldLine(from: end, along: [CGPoint(x: start.x + 150, y: start.y + 150)])
+        canvas.view.pullHeldLine(from: end, along: [CGPoint(x: start.x, y: start.y + 500)])
+        canvas.view.releaseHeldLine()
         try await canvas.settle()
 
         let shown = canvas.canvas.drawing
@@ -221,8 +221,8 @@ struct PagedCanvasTests {
         let drawn = (0...60).map { CGPoint(x: corner.x + 5 + CGFloat($0) * 0.1, y: corner.y - 4 + CGFloat($0) * 5) }
 
         canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
-        #expect(canvas.view.snapToShape(drawn))
-        canvas.view.releaseShape()
+        #expect(canvas.view.cleanHeldLine(drawn))
+        canvas.view.releaseHeldLine()
         try await canvas.settle()
 
         let joined = try #require(canvas.canvas.drawing.strokes.last?.shape)
@@ -258,16 +258,74 @@ struct PagedCanvasTests {
         #expect(abs(semiAxes.width - 80 / PagedCanvasView.documentScale) < 0.01)
     }
 
-    @Test func aHeldLineThatIsNoShapeStaysWithThePen() async throws {
+    /// A bow from `start` to 400 points right of it and 200 deep, with the tremble of a hand.
+    private static func bow(from start: CGPoint) -> [CGPoint] {
+        (0...200).map { step in
+            let angle = CGFloat.pi * CGFloat(step) / 200
+            let radius = 200 + 1.5 * sin(angle * 20)
+            return CGPoint(x: start.x + 200 - radius * cos(angle), y: start.y + radius * sin(angle))
+        }
+    }
+
+    @Test func aHeldBowIsSmoothedWhereItLiesInOneStep() async throws {
         let canvas = try await CanvasHarness()
         defer { canvas.close() }
         let first = canvas.layout.frame(ofPageAt: 0)
-        let wave = (0...200).map { CGPoint(x: first.minX + 100 + CGFloat($0) * 3, y: first.minY + 300 + 80 * sin(CGFloat($0) / 8)) }
-        let dash = [CGPoint(x: first.minX + 100, y: first.minY + 100), CGPoint(x: first.minX + 110, y: first.minY + 100)]
+        let start = CGPoint(x: first.minX + 200, y: first.minY + 300)
 
         canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
-        #expect(!canvas.view.snapToShape(wave))
-        #expect(!canvas.view.snapToShape(dash))
+        #expect(canvas.view.cleanHeldLine(Self.bow(from: start)))
+        try await canvas.settle()
+        #expect(canvas.reports.isEmpty)
+        canvas.view.releaseHeldLine()
+        try await canvas.settle()
+
+        let shown = canvas.canvas.drawing
+        #expect(shown.strokes.count == 1)
+        let stroke = try #require(shown.strokes.first)
+        #expect(stroke.shape == nil)
+        #expect(abs(stroke.renderBounds.minX - start.x) < 5 && abs(stroke.renderBounds.maxX - (start.x + 400)) < 5)
+        #expect(abs(stroke.renderBounds.maxY - (start.y + 200)) < 5)
+        #expect(shown.inkedPixels(in: stroke.renderBounds) > 400)
+        #expect(canvas.reports.count == 1)
+    }
+
+    @Test func aPenThatMovesOnAfterARestDrawsOnAtTheEndOfTheSmoothedLine() async throws {
+        let canvas = try await CanvasHarness()
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        let start = CGPoint(x: first.minX + 200, y: first.minY + 300)
+        let end = CGPoint(x: start.x + 400, y: start.y)
+
+        canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
+        let rest = (0..<40).map { CGPoint(x: end.x + sin(CGFloat($0)), y: end.y + cos(CGFloat($0) * 1.7)) }
+        #expect(canvas.view.cleanHeldLine(Self.bow(from: start) + rest))
+        for step in 1...20 {
+            canvas.view.pullHeldLine(from: end, along: [CGPoint(x: end.x, y: end.y - CGFloat(step) * 5)])
+        }
+        canvas.view.releaseHeldLine()
+        try await canvas.settle()
+
+        let stroke = try #require(canvas.canvas.drawing.strokes.first)
+        let bounds = stroke.renderBounds
+        #expect(canvas.canvas.drawing.strokes.count == 1)
+        let points = stroke.path.map(\.location)
+        let length = zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+        #expect(abs(length - (200 * .pi + 100)) < 12)
+        #expect(abs(bounds.minY - (start.y - 100)) < 5 && abs(bounds.maxY - (start.y + 200)) < 8)
+        #expect(canvas.reports.count == 1)
+    }
+
+    @Test func aHeldDashOrScribbleStaysWithThePen() async throws {
+        let canvas = try await CanvasHarness()
+        defer { canvas.close() }
+        let first = canvas.layout.frame(ofPageAt: 0)
+        let dash = [CGPoint(x: first.minX + 100, y: first.minY + 100), CGPoint(x: first.minX + 110, y: first.minY + 100)]
+        let scribble = Self.scribble(x: first.minX + 190, top: first.minY + 290, bottom: first.minY + 370).path.map(\.location)
+
+        canvas.view.canvasViewDidBeginUsingTool(canvas.canvas)
+        #expect(!canvas.view.cleanHeldLine(dash))
+        #expect(!canvas.view.cleanHeldLine(scribble))
         canvas.view.canvasViewDidEndUsingTool(canvas.canvas)
         try await canvas.settle()
 

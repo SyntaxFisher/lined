@@ -92,11 +92,18 @@ extension PKStroke {
     /// The stroke that draws a shape with an even line.
     ///
     /// - Parameters:
-    ///   - pointSize: The size of the stroke's points. PencilKit keeps a point two wider than the
-    ///     tool that drew it, and draws a line twice as wide as the size exceeds two.
+    ///   - pointSize: The size of the stroke's points, as for `init(splineControlPoints:ink:pointSize:)`.
     ///   - pointSpacing: How far apart the points of the stroke's path lie at most.
     init(_ shape: RecognizedShape, ink: PKInk, pointSize: CGFloat, pointSpacing: CGFloat) {
-        let points = shape.splineControlPoints(spacing: pointSpacing).enumerated().map { index, location in
+        self.init(splineControlPoints: shape.splineControlPoints(spacing: pointSpacing), ink: ink, pointSize: pointSize)
+    }
+
+    /// The stroke that draws a uniform cubic spline with an even line.
+    ///
+    /// - Parameter pointSize: The size of the stroke's points. PencilKit keeps a point two wider than
+    ///   the tool that drew it, and draws a line twice as wide as the size exceeds two.
+    init(splineControlPoints: [CGPoint], ink: PKInk, pointSize: CGFloat) {
+        let points = splineControlPoints.enumerated().map { index, location in
             PKStrokePoint(
                 location: location,
                 timeOffset: TimeInterval(index) * 0.005,

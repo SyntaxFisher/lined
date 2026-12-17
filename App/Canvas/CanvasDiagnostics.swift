@@ -72,11 +72,15 @@ struct ScribbleRecord: Encodable {
     }
 }
 
-/// The pen held still while it drew a line, and the shape the line was read as, if any.
-struct ShapeHoldRecord: Encodable {
+/// The pen held still while it drew a line, with the line as drawn and what became of it.
+struct PenHoldRecord: Encodable {
     let length: Rounded
     let zoom: Rounded
+    /// The shape the line was read as, if any.
     let shape: String?
+    /// Whether the line was no shape and was smoothed.
+    let isSmoothed: Bool
+    let points: [[Rounded]]
 }
 
 /// A stroke of the eraser.

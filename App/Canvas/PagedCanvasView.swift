@@ -713,6 +713,8 @@ final class PagedCanvasView: UIView {
         static let tapReach: CGFloat = 14
         /// A corner or an end this close to another shape on the screen clings to it.
         static let snapReach: CGFloat = 10
+        /// What is smaller than this on the screen is the tremble of the hand in a held line.
+        static let finestDetail: CGFloat = 5
     }
 
     /// A shape in the canvas that is being changed, and the stroke that draws it now.
@@ -723,8 +725,19 @@ final class PagedCanvasView: UIView {
         let pointSize: CGFloat
     }
 
+    /// A line that is no shape and was smoothed where it lies, and the stroke that draws it now.
+    private struct LineInHand {
+        /// The line as the pen drew it, without its rest.
+        var points: [CGPoint]
+        var strokeID: UUID
+        let ink: PKInk
+        let pointSize: CGFloat
+    }
+
     /// The shape under the pen that made it, as it snapped. The pen pulls at it until it lifts.
     private var heldShape: ShapeInHand?
+    /// The smoothed line under the pen that drew it. The pen draws on at its end until it lifts.
+    private var heldLine: LineInHand?
     /// The shape that was tapped and shows its handles.
     private var editedShape: ShapeInHand?
     private var strokeCountAtToolBegin = 0
@@ -749,9 +762,9 @@ final class PagedCanvasView: UIView {
 
     private lazy var penHold = PenHoldGestureRecognizer(
         coordinates: pagesView,
-        onHold: { [weak self] line in self?.snapToShape(line) ?? false },
-        onPull: { [weak self] grip, pen in self?.pullShape(from: grip, to: pen) },
-        onRelease: { [weak self] in self?.releaseShape() }
+        onHold: { [weak self] line in self?.cleanHeldLine(line) ?? false },
+        onPull: { [weak self] grip, way in self?.pullHeldLine(from: grip, along: way) },
+        onRelease: { [weak self] in self?.releaseHeldLine() }
     )
 
     private lazy var shapeTap: UITapGestureRecognizer = {
@@ -760,38 +773,52 @@ final class PagedCanvasView: UIView {
         return tap
     }()
 
-    /// Replaces the line that the pen is drawing with the shape it comes closest to, if it is close
-    /// to one. The pen's stroke ends there, and the shape is a stroke as if the pen had drawn it.
-    /// Until `releaseShape()`, the pen that drew it can pull at it.
+    /// Replaces the line that the pen is drawing with the shape it comes closest to or, if it is
+    /// close to none, with the same line smoothed. The pen's stroke ends there, and what replaces it
+    /// is a stroke as if the pen had drawn it. Until `releaseHeldLine()`, the pen that drew it can
+    /// pull at the shape or draw on at the end of the line.
     ///
     /// - Parameter line: The line so far, in document points.
-    /// - Returns: Whether the line became a shape.
-    func snapToShape(_ line: [CGPoint]) -> Bool {
+    /// - Returns: Whether the line was replaced. One that is short or scribbles stays with the pen.
+    func cleanHeldLine(_ line: [CGPoint]) -> Bool {
         let length = zip(line, line.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
         guard isToolInUse, shapeDrag == nil, length * canvas.zoomScale >= ShapeMetrics.shortestLength,
               let pen = canvas.tool as? PKInkingTool
         else { return false }
         let recognized = ShapeRecognizer.shape(for: line)
-        DiagnosticsLog.shared?.record("shapeHold", ShapeHoldRecord(
-            length: Rounded(length), zoom: Rounded(canvas.zoomScale, places: 3), shape: recognized.map { String(describing: $0) }
+        let isScribble = recognized == nil
+            && Scribble(line, stretch: ScribbleMetrics.stretch / canvas.zoomScale, width: pen.width) != nil
+        DiagnosticsLog.shared?.record("penHold", PenHoldRecord(
+            length: Rounded(length), zoom: Rounded(canvas.zoomScale, places: 3),
+            shape: recognized.map { String(describing: $0) }, isSmoothed: recognized == nil && !isScribble,
+            points: line.map(\.diagnostics)
         ))
-        guard let recognized else { return false }
-        shapeSnap = nil
-        let shape = snap(for: nil).snapped(recognized)
+        guard !isScribble else { return false }
 
         // A stroke whose gesture is switched off ends without leaving a trace in the ink.
         canvas.drawingGestureRecognizer.isEnabled = false
         canvas.drawingGestureRecognizer.isEnabled = true
-        // The shape is still in the pen's hand.
+        // The line is still in the pen's hand.
         isToolInUse = true
         inkSettling?.cancel()
         inkSettling = nil
 
-        let stroke = PKStroke(shape, ink: pen.ink, pointSize: pen.width + 2, pointSpacing: ShapeMetrics.pointSpacing)
+        let pointSize = pen.width + 2
+        let stroke: PKStroke
+        if let recognized {
+            shapeSnap = nil
+            let shape = snap(for: nil).snapped(recognized)
+            stroke = PKStroke(shape, ink: pen.ink, pointSize: pointSize, pointSpacing: ShapeMetrics.pointSpacing)
+            heldShape = ShapeInHand(shape: shape, strokeID: stroke.id, ink: pen.ink, pointSize: pointSize)
+        } else {
+            stroke = smoothStroke(along: line, ink: pen.ink, pointSize: pointSize)
+            // The pen's rest is no part of the line if the pen draws on from here.
+            let points = LineSmoother.settled(line, detail: ShapeMetrics.finestDetail / canvas.zoomScale)
+            heldLine = LineInHand(points: points, strokeID: stroke.id, ink: pen.ink, pointSize: pointSize)
+        }
         var drawing = canvas.drawing
         drawing.strokes.append(stroke)
         canvas.drawing = drawing
-        heldShape = ShapeInHand(shape: shape, strokeID: stroke.id, ink: pen.ink, pointSize: pen.width + 2)
         if let end = line.last {
             UICanvasFeedbackGenerator(view: canvas).alignmentOccurred(at: pagesView.convert(end, to: canvas))
         }
@@ -799,31 +826,51 @@ final class PagedCanvasView: UIView {
     }
 
     /// Turns and scales the shape the pen holds, so that what was under the pen at `grip` follows
-    /// it to `pen`. Both in document points.
-    func pullShape(from grip: CGPoint, to pen: CGPoint) {
-        guard let held = heldShape else { return }
-        var pulled = held
-        pulled.shape = snap(for: held.strokeID).snapped(held.shape.pulled(from: grip, to: pen))
-        // The shape as it snapped stays the one that is pulled at.
-        heldShape?.strokeID = draw(pulled) ?? held.strokeID
+    /// it to the end of `way`, or draws the smoothed line it holds on along `way`. Both in document points.
+    func pullHeldLine(from grip: CGPoint, along way: [CGPoint]) {
+        guard let pen = way.last else { return }
+        if let held = heldShape {
+            var pulled = held
+            pulled.shape = snap(for: held.strokeID).snapped(held.shape.pulled(from: grip, to: pen))
+            // The shape as it snapped stays the one that is pulled at.
+            heldShape?.strokeID = draw(pulled) ?? held.strokeID
+        } else if var held = heldLine {
+            held.points += way
+            let stroke = smoothStroke(along: held.points, ink: held.ink, pointSize: held.pointSize)
+            held.strokeID = replaceStroke(held.strokeID, with: stroke) ?? held.strokeID
+            heldLine = held
+        }
     }
 
-    /// The pen that held a shape has lifted.
-    func releaseShape() {
-        guard heldShape != nil else { return }
+    /// The pen that held a shape or a smoothed line has lifted.
+    func releaseHeldLine() {
+        guard heldShape != nil || heldLine != nil else { return }
         heldShape = nil
+        heldLine = nil
         shapeSnap = nil
         isToolInUse = false
         settleInk()
+    }
+
+    private func smoothStroke(along line: [CGPoint], ink: PKInk, pointSize: CGFloat) -> PKStroke {
+        let points = LineSmoother.splineControlPoints(
+            for: line, detail: ShapeMetrics.finestDetail / canvas.zoomScale, spacing: ShapeMetrics.pointSpacing
+        )
+        return PKStroke(splineControlPoints: points, ink: ink, pointSize: pointSize)
     }
 
     /// Draws a shape in place of the stroke that drew it before.
     ///
     /// - Returns: The identifier of the new stroke, or `nil` when the old one is gone.
     private func draw(_ shape: ShapeInHand) -> UUID? {
-        var drawing = canvas.drawing
-        guard let index = drawing.strokes.lastIndex(where: { $0.id == shape.strokeID }) else { return nil }
         let stroke = PKStroke(shape.shape, ink: shape.ink, pointSize: shape.pointSize, pointSpacing: ShapeMetrics.pointSpacing)
+        return replaceStroke(shape.strokeID, with: stroke)
+    }
+
+    /// - Returns: The identifier of the new stroke, or `nil` when the old one is gone.
+    private func replaceStroke(_ strokeID: UUID, with stroke: PKStroke) -> UUID? {
+        var drawing = canvas.drawing
+        guard let index = drawing.strokes.lastIndex(where: { $0.id == strokeID }) else { return nil }
         drawing.strokes[index] = stroke
         isChangingShape = true
         canvas.drawing = drawing
@@ -1249,8 +1296,8 @@ extension PagedCanvasView: PKCanvasViewDelegate {
 
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
-        // A shape that has just snapped is still in the pen's hand.
-        guard heldShape == nil else { return }
+        // A held line that has just been replaced is still in the pen's hand.
+        guard heldShape == nil, heldLine == nil else { return }
         isToolInUse = false
         settleInk()
     }

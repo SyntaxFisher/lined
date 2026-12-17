@@ -21,7 +21,8 @@ archive to any app, such as Files, Mail or a chat.
     the stroke began, force, azimuth and altitude, with the zoom it was drawn at.
   - `scribble`: how the stroke measured as a scribble, and for each stroke beneath a scribble how
     much of it lay under it and whether it was taken away.
-  - `shapeHold`: the pen held still, and the shape the line was read as, if any.
+  - `penHold`: the pen held still, the line as drawn until then, as x and y in document points,
+    and whether it became a shape, was smoothed or stayed as it was.
   - `eraser`: the places the eraser passed and how many strokes there were before and after.
   - `inkCompared`: the ink changed by anything but drawing, such as the eraser or the lasso.
   - `undo`, `redo`, `tools`, `zoom` and `pencilTap`.

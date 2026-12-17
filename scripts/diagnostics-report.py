@@ -63,6 +63,9 @@ def describe(event, zoom_fallback):
             crossed = '' if beneath.get('isCrossed') is None else f", crossed {beneath['isCrossed']}"
             text += f"\n{'':24}{mark} {beneath['stroke'][:8]}: part {beneath['part']}{crossed}"
         return text
+    if kind == 'penHold':
+        became = f"shape {details['shape']}" if details.get('shape') else 'smoothed' if details['isSmoothed'] else 'left as drawn'
+        return f"{len(details['points'])} points, {details['length'] * details['zoom']:.0f} screen pt, zoom {details['zoom']}, {became}"
     if kind == 'eraser':
         return (f"{len(details['points'])} places, diameter {details['diameter']}, "
                 f"strokes {details['strokesBefore']} -> {details['strokesAfter']}")

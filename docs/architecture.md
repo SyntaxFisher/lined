@@ -11,7 +11,7 @@ UIKit lives in a local Swift package, `Packages/LinedKit`, and is tested on the 
 | `LinedStorage` | Reads and writes the library and notebook packages on disk. | `LinedModel` |
 | `LinedRendering` | Draws page backgrounds, paper and PDF, into bitmaps. | `LinedModel`, CoreGraphics |
 | `LinedLayout` | Geometry of the canvas: page stack, render planning, tool bar docking. | CoreGraphics |
-| `LinedInk` | Which page a stroke belongs to, which pages changed, the undo history, and which shape a drawn line stands for. | `LinedLayout` |
+| `LinedInk` | Which page a stroke belongs to, which pages changed, the undo history, and which shape a drawn line stands for or how it looks smoothed. | `LinedLayout` |
 | App target | Interface, PencilKit, and the wiring between the modules. | all of the above |
 
 Dependencies point from the app to the package and never back. The package targets compile for
@@ -137,18 +137,27 @@ comes closest to. `ShapeRecognizer` in `LinedInk` decides which: a straight line
 sides through corners, an ellipse or a polygon, with circles, rectangles and squares recognised as
 such and nearly horizontal or vertical sides made exactly so. A closed line is a polygon only if
 its sides are straight; a round line, however uneven, is an ellipse. A line that follows none of
-these closely stays as it was drawn, and so does one too short to be more than writing.
+these closely is smoothed where it lies. One too short to be more than writing stays as it was
+drawn, and so does a scribble.
+
+`LineSmoother` in `LinedInk` smooths such a line. Its ends and its sharp corners stay in place.
+Between them it becomes the curve whose bending changes as little as possible while no point of the
+drawn line is further from it than a small part of the line's length, and never more than a few
+points on the screen. A line of many small turns, like a word, moves by less. Evenness of bending,
+not straightness, is what the curve strives for, so that a bow keeps its depth and a loop its size.
 
 `PenHoldGestureRecognizer` watches the pen beside PencilKit's own drawing gesture without ever
-recognising, so the touch stays with PencilKit. When a held line is a shape, the canvas switches
-PencilKit's drawing gesture off and on again, which ends the stroke under the pen without leaving it
-in the ink, and adds the shape as a stroke of the pen's ink and width. From there it is ink like any
-other: one step to undo, split at the edge of its page, erased and selected like a drawn stroke.
+recognising, so the touch stays with PencilKit. When a held line is to be replaced, the canvas
+switches PencilKit's drawing gesture off and on again, which ends the stroke under the pen without
+leaving it in the ink, and adds the shape or the smoothed line as a stroke of the pen's ink and
+width. From there it is ink like any other: one step to undo, split at the edge of its page, erased
+and selected like a drawn stroke.
 
 While the pen stays down after the shape has snapped, it pulls at the shape: the shape turns and
 grows about its anchor, the start of an open line or the middle of a closed shape, so that it
 follows the pen. Each move replaces the shape's stroke; the step to undo is the shape as the pen
-leaves it.
+leaves it. A smoothed line stays where it is, and a pen that moves on draws on at its end, so that
+a rest in the middle of a line costs no ink; the whole line is then smoothed again with each move.
 
 The path of a stroke is a uniform cubic spline. The shape's stroke has control points a few points
 apart along its outline and three in each corner, where the spline then turns sharply. An ellipse

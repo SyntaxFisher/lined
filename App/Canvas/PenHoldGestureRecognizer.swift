@@ -13,7 +13,7 @@ final class PenHoldGestureRecognizer: UIGestureRecognizer {
 
     private let coordinates: UIView
     private let onHold: ([CGPoint]) -> Bool
-    private let onPull: (CGPoint, CGPoint) -> Void
+    private let onPull: (CGPoint, [CGPoint]) -> Void
     private let onRelease: () -> Void
     private var isHolding = false
     /// Where the pen left its resting place after the line had ended.
@@ -29,12 +29,12 @@ final class PenHoldGestureRecognizer: UIGestureRecognizer {
     ///   - onHold: Called with the points of the line so far whenever the pen rests. It returns
     ///     whether that was the end of the line; if not, the pen may draw on and rest again.
     ///   - onPull: Called after the end of the line while the pen moves on without lifting, with
-    ///     where it left its resting place and where it is.
+    ///     where it left its resting place and its way since the last call, up to where it is.
     ///   - onRelease: Called when the pen lifts after the end of the line.
     init(
         coordinates: UIView,
         onHold: @escaping ([CGPoint]) -> Bool,
-        onPull: @escaping (CGPoint, CGPoint) -> Void,
+        onPull: @escaping (CGPoint, [CGPoint]) -> Void,
         onRelease: @escaping () -> Void
     ) {
         self.coordinates = coordinates
@@ -64,10 +64,10 @@ final class PenHoldGestureRecognizer: UIGestureRecognizer {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let pen, touches.contains(pen) else { return }
         guard !isHolding else {
-            pull(with: pen)
+            pull(with: pen, event: event)
             return
         }
-        line += (event.coalescedTouches(for: pen) ?? [pen]).map { $0.preciseLocation(in: coordinates) }
+        line += way(of: pen, in: event)
         let location = pen.location(in: nil)
         if hypot(location.x - restingPlace.x, location.y - restingPlace.y) > Hold.reach {
             startResting(at: location)
@@ -107,14 +107,18 @@ final class PenHoldGestureRecognizer: UIGestureRecognizer {
         isHolding = onHold(line)
     }
 
-    private func pull(with pen: UITouch) {
+    /// Where the pen was since the last event. While the app is busy, one event stands for many places.
+    private func way(of pen: UITouch, in event: UIEvent) -> [CGPoint] {
+        (event.coalescedTouches(for: pen) ?? [pen]).map { $0.preciseLocation(in: coordinates) }
+    }
+
+    private func pull(with pen: UITouch, event: UIEvent) {
         let location = pen.location(in: nil)
-        let place = pen.preciseLocation(in: coordinates)
         if grip == nil, hypot(location.x - restingPlace.x, location.y - restingPlace.y) > Hold.reach {
-            grip = place
+            grip = pen.preciseLocation(in: coordinates)
         }
         if let grip {
-            onPull(grip, place)
+            onPull(grip, way(of: pen, in: event))
         }
     }
 }
