@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs the account command of the installed backend with its settings and its database.
+exec sudo -u lined-backend sh -c '
+  set -a
+  . /etc/lined-backend/backend.env
+  STATE_DIRECTORY=/var/lib/lined-backend
+  NODE_OPTIONS=--disable-warning=ExperimentalWarning
+  exec node /opt/lined-backend/current/src/cli.ts "$@"
+' lined-account "$@"

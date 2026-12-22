@@ -1,0 +1,21 @@
+{
+  "name": "lined-backend",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "account": "node src/cli.ts",
+    "check": "tsc",
+    "test": "node --test 'tests/*.test.ts'"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}

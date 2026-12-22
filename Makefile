@@ -15,10 +15,10 @@ XCODEBUILD = xcodebuild -project Lined.xcodeproj -scheme Lined \
 	-derivedDataPath $(DERIVED_DATA) -quiet
 
 .DEFAULT_GOAL := help
-.PHONY: help project simulator build test test-app run clean
+.PHONY: help project simulator build test test-app test-backend run clean
 
 help: ## List the commands
-	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "make %-9s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "make %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@echo
 	@echo "SIMULATOR selects the simulator for build, test-app and run, by name or identifier."
 	@echo "It defaults to \"$(SIMULATOR)\"."
@@ -38,6 +38,9 @@ test: ## Run the unit tests of LinedKit and the scripts on this Mac
 
 test-app: project simulator ## Run the app's tests in the simulator, with PencilKit and UIKit
 	$(XCODEBUILD) test
+
+test-backend: ## Check the types of the backend and run its tests
+	cd backend && npm ci --ignore-scripts --silent && npm run --silent check && npm run --silent test
 
 run: build ## Build, install and launch the app in the simulator
 	xcrun simctl boot $(SIMULATOR_ID) 2>/dev/null || true

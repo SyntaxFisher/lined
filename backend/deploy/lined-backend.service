@@ -1,0 +1,49 @@
+[Unit]
+Description=Lined backend
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=lined-backend
+Group=lined-backend
+WorkingDirectory=/opt/lined-backend/current
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+Environment=NODE_OPTIONS=--disable-warning=ExperimentalWarning
+EnvironmentFile=/etc/lined-backend/backend.env
+# Only root can read the key; systemd hands it to this service alone.
+LoadCredential=anthropic-api-key:/etc/lined-backend/anthropic-api-key
+ExecStart=/usr/bin/env node src/server.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=130
+StateDirectory=lined-backend
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=384M
+TasksMax=64
+CapabilityBoundingSet=
+LockPersonality=true
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHome=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
