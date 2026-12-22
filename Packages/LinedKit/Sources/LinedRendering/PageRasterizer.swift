@@ -1,7 +1,7 @@
 import CoreGraphics
 
 public enum PageRasterizer {
-    /// Renders `region` of a page, given in page points, onto white paper at `scale` pixels per point.
+    /// Renders `region` of a page, given in page points, onto its paper at `scale` pixels per point.
     ///
     /// The image holds exactly the pixels of the region, so a region aligned to the pixel grid of `scale`
     /// maps one to one onto the screen.
@@ -21,7 +21,7 @@ public enum PageRasterizer {
               )
         else { return nil }
 
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.setFillColor(renderer.paperAppearance.paperColor)
         context.fill(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
 
         // Bitmap space has its origin at the bottom-left corner; page space at the top-left.

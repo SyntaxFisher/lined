@@ -1,11 +1,14 @@
 import LinedLayout
 import LinedModel
+import LinedRendering
 import SwiftUI
 
 /// The tools, floating over the pages. The bar can be dragged to any edge of the canvas and lays
 /// itself out along that edge. A tap on the selected tool unfolds its options inside the bar.
 struct FloatingToolBar: View {
     @Bindable var model: ToolBarModel
+    /// The paper of the page in view, on which the pen's colours show.
+    let paper: PaperAppearance
 
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.colorScheme) private var colorScheme
@@ -39,7 +42,7 @@ struct FloatingToolBar: View {
                 options
                 ToolBarSeparator(isAcross: true)
             }
-            ToolButtons(model: model)
+            ToolButtons(model: model, paper: paper)
             if showsOptions, !optionsComeFirst {
                 ToolBarSeparator(isAcross: !isRow)
                 options
@@ -59,14 +62,14 @@ struct FloatingToolBar: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: model.settings.tool)
     }
 
-    /// The bar floats over paper, which stays light. Dark glass on its own turns grey there, so in
-    /// dark mode it is darkened until light icons stand out on it.
+    /// The bar can float over light pages of a PDF in dark mode as well. Dark glass on its own turns
+    /// grey there, so it is darkened until light icons stand out on it.
     private var glassTint: Color? {
         colorScheme == .dark ? Color.black.opacity(0.6) : nil
     }
 
     private var options: some View {
-        ToolOptions(settings: $model.settings, isColumn: !model.edge.isHorizontal)
+        ToolOptions(settings: $model.settings, paper: paper, isColumn: !model.edge.isHorizontal)
             .transition(.opacity.combined(with: .scale(scale: 0.92)))
     }
 
@@ -88,6 +91,7 @@ struct FloatingToolBar: View {
 
 private struct ToolButtons: View {
     let model: ToolBarModel
+    let paper: PaperAppearance
 
     var body: some View {
         let stack = model.edge.isHorizontal ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
@@ -100,7 +104,7 @@ private struct ToolButtons: View {
                         .overlay(alignment: .bottom) {
                             if tool == .pen, model.settings.tool == .pen {
                                 Capsule()
-                                    .fill(Color(model.settings.penColor))
+                                    .fill(Color(uiColor: model.settings.penColor.uiColor(on: paper)))
                                     .strokeBorder(.white.opacity(0.9), lineWidth: 1)
                                     .frame(width: 16, height: 5)
                                     .offset(y: -4)
@@ -140,13 +144,6 @@ struct ToolBarSeparator: View {
         Rectangle()
             .fill(.separator)
             .frame(width: isAcross ? 28 : 1, height: isAcross ? 1 : 28)
-    }
-}
-
-extension Color {
-    init(_ color: InkColor) {
-        let (red, green, blue) = color.components
-        self.init(.sRGB, red: red, green: green, blue: blue)
     }
 }
 

@@ -52,6 +52,19 @@ struct NotebookPackageTests {
         #expect(throws: (any Error).self) { try package.addPDFSource(copying: directory.file("missing.pdf")) }
     }
 
+    @Test func aPDFFromAnotherNotebookKeepsItsIdentifierAndIsStoredOnce() throws {
+        let original = directory.file("slides.pdf")
+        try Data("%PDF-slides".utf8).write(to: original)
+        let package = try store.createPackage(for: Notebook.ID(), document: .paper(.lined, size: a4))
+        let id = PDFSource.ID()
+
+        #expect(try package.addPDFSource(copying: original, as: id) == id)
+        #expect(try package.addPDFSource(copying: original, as: id) == id)
+
+        let sources = try FileManager.default.contentsOfDirectory(atPath: package.pdfSourceURL(id).deletingLastPathComponent().path)
+        #expect(sources == ["\(id).pdf"])
+    }
+
     @Test func aFailedCreationLeavesNoPackageBehind() throws {
         let source = PDFSource.ID()
         let document = try #require(NotebookDocument.pdf(source: source, pageSizes: [a4]))
@@ -123,7 +136,7 @@ struct NotebookPackageTests {
         try package.writeDrawing(Data([1]), for: pdfPage.id)
         try package.writeDrawing(Data([2]), for: paperPage.id)
 
-        try document.removePage(pdfPage.id)
+        try document.removePages([pdfPage.id])
         try package.writeDocument(document)
         try package.removeUnreferencedResources(keeping: document)
 

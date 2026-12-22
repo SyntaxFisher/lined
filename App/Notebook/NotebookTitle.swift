@@ -1,9 +1,8 @@
 import LinedModel
 import SwiftUI
-import UIKit
 
-/// The notebook's name at the top of the editor. A tap opens it for renaming, and in test builds
-/// offers a diagnostics report as well.
+/// The notebook's name at the top of the editor. A tap opens it for renaming and offers to export the
+/// notebook, and in test builds a diagnostics report as well.
 struct NotebookTitle: View {
     let session: NotebookSession
 
@@ -27,7 +26,7 @@ struct NotebookTitle: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityHint("Rename the notebook")
+        .accessibilityHint("Rename or export the notebook")
         .popover(isPresented: $isShowingMenu, arrowEdge: .top) {
             NotebookTitleMenu(session: session, title: title) { newTitle in
                 library.perform { try library.rename(.notebook(session.notebookID), to: newTitle) }
@@ -48,9 +47,8 @@ private struct NotebookTitleMenu: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var isPreparingReport = false
-    @State private var reportFailure: String?
-    @State private var shareAnchor = ShareAnchor()
+    @State private var exporting = FileSharing()
+    @State private var reporting = FileSharing()
 
     private enum Metrics {
         static let width: CGFloat = 360
@@ -76,81 +74,82 @@ private struct NotebookTitleMenu: View {
             .padding(.vertical, 14)
             .background(.fill.tertiary, in: .rect(cornerRadius: Metrics.cornerRadius))
 
+            Menu {
+                Button("This Page", systemImage: "doc") { export([session.currentPage.id], as: pageTitle) }
+                Button("All Pages", systemImage: "doc.on.doc") { export(nil, as: currentName) }
+            } label: {
+                NotebookTitleRow("Export as PDF", systemImage: "square.and.arrow.up", isBusy: exporting.isPreparing)
+            }
+            .buttonStyle(.plain)
+            .disabled(exporting.isPreparing)
+            .background(.fill.tertiary, in: .rect(cornerRadius: Metrics.cornerRadius))
+            .shareAnchor(exporting)
+            .sharingFailureAlert("The pages could not be exported", for: exporting)
+
             if let log = DiagnosticsLog.shared {
                 Button {
-                    shareReport(from: log)
+                    reporting.share { [session, title] in try await DiagnosticsReport.archive(of: session, titled: title, log: log) }
                 } label: {
-                    HStack {
-                        Label("Share Diagnostics", systemImage: "stethoscope")
-                        Spacer()
-                        if isPreparingReport {
-                            ProgressView()
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .contentShape(.rect)
+                    NotebookTitleRow("Share Diagnostics", systemImage: "stethoscope", isBusy: reporting.isPreparing)
                 }
                 .buttonStyle(.plain)
-                .disabled(isPreparingReport)
+                .disabled(reporting.isPreparing)
                 .background(.fill.tertiary, in: .rect(cornerRadius: Metrics.cornerRadius))
-                .background { ShareAnchorView(anchor: shareAnchor) }
+                .shareAnchor(reporting)
+                .sharingFailureAlert("The report could not be made", for: reporting)
             }
         }
         .padding(16)
         .frame(width: Metrics.width)
         .onAppear { name = title }
         .onDisappear(perform: commitName)
-        .alert("The report could not be made", isPresented: $reportFailure.isPresent) {
-            Button("OK") {}
-        } message: {
-            Text(reportFailure ?? "")
-        }
+    }
+
+    private var newName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The name as it is typed so far, which the notebook takes when the menu closes.
+    private var currentName: String { newName.isEmpty ? title : newName }
+
+    private var pageTitle: String {
+        session.pages.count == 1 ? currentName : String(localized: "\(currentName) - Page \(session.currentPageIndex + 1)")
+    }
+
+    private func export(_ pageIDs: Set<Page.ID>?, as title: String) {
+        exporting.share { [session] in try await session.exportPDF(of: pageIDs, titled: title) }
     }
 
     private func commitName() {
-        let newTitle = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !newTitle.isEmpty, newTitle != title else { return }
-        rename(newTitle)
+        guard currentName != title else { return }
+        rename(currentName)
+    }
+}
+
+/// A row of the menu that does something with the notebook.
+private struct NotebookTitleRow: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let isBusy: Bool
+
+    init(_ title: LocalizedStringKey, systemImage: String, isBusy: Bool) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isBusy = isBusy
     }
 
-    private func shareReport(from log: DiagnosticsLog) {
-        isPreparingReport = true
-        Task {
-            defer { isPreparingReport = false }
-            do {
-                let archive = try await DiagnosticsReport.archive(of: session, titled: title, log: log)
-                shareAnchor.share(archive)
-            } catch {
-                reportFailure = ErrorMessage.text(for: error)
+    var body: some View {
+        HStack {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: systemImage).frame(width: 26)
+            }
+            Spacer()
+            if isBusy {
+                ProgressView()
             }
         }
-    }
-}
-
-/// A view that the share sheet comes out of.
-@MainActor
-private final class ShareAnchor {
-    let view = UIView()
-
-    func share(_ url: URL) {
-        guard let presenter = view.nearestViewController else { return }
-        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.popoverPresentationController?.sourceView = view
-        sheet.popoverPresentationController?.sourceRect = view.bounds
-        presenter.present(sheet, animated: true)
-    }
-}
-
-private struct ShareAnchorView: UIViewRepresentable {
-    let anchor: ShareAnchor
-
-    func makeUIView(context: Context) -> UIView { anchor.view }
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
-private extension UIView {
-    var nearestViewController: UIViewController? {
-        sequence(first: self as UIResponder, next: \.next).first { $0 is UIViewController } as? UIViewController
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .contentShape(.rect)
     }
 }

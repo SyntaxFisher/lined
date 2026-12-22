@@ -9,7 +9,8 @@ import UIKit
 protocol PagedCanvasDelegate: AnyObject {
     /// What the system's undo gestures and keyboard shortcuts act on while the canvas has the focus.
     var undoManager: NotebookUndoManager { get }
-    func backgroundRenderer(for page: Page) -> any PageBackgroundRenderer
+    /// - Parameter appearance: How paper looks. A page that is not paper may look the same in either.
+    func backgroundRenderer(for page: Page, appearance: PaperAppearance) -> any PageBackgroundRenderer
     /// The stored ink of a page that comes near the viewport, in page points. The canvas shows it
     /// until it reports `canvasDidEndDisplayingInk(of:)`.
     func ink(for pageID: Page.ID) async -> [PKStroke]
@@ -94,7 +95,10 @@ final class PagedCanvasView: UIView {
     /// Room below the last page, so that its end can be scrolled clear of a tool bar docked at the bottom.
     private static let bottomClearance: CGFloat = 96
 
-    private static let deskColor = UIColor.secondarySystemBackground
+    /// Around light paper the desk is a little darker than the paper, and around dark paper as well.
+    static let deskColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 0.035, green: 0.037, blue: 0.045, alpha: 1) : .secondarySystemBackground
+    }
 
     /// Document points per page point. PencilKit draws no even line thinner than 0.5 of its points,
     /// so the canvas draws pages at twice their size to allow lines half as thin on the page.
@@ -135,7 +139,12 @@ final class PagedCanvasView: UIView {
     /// Runs while the ink settles after a tool was used or the ink has changed.
     private var inkSettling: Task<Void, Never>?
     private var hasErased = false
-    private var keyboardObserver: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
+    /// How the paper looks and in which appearance PencilKit draws, for as long as there is any paper.
+    private var paperAppearance = PaperAppearance.light
+    private var hasPaper = false
+    /// Whether the pen's colour is the one for the light pages of a PDF beside dark paper.
+    private var isToolSetForPDF = false
     private var currentPageIndex: Int?
     private var pendingScrollTarget: Page.ID?
 
@@ -148,8 +157,9 @@ final class PagedCanvasView: UIView {
         canvas.isOpaque = false
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.alwaysBounceVertical = true
-        // Paper stays white in dark mode, so ink must keep its light-mode colours.
+        // The canvas follows the paper, not the app: ink on light pages keeps its light-mode colours.
         canvas.overrideUserInterfaceStyle = .light
+        canvas.onTouch = { [weak self] point in self?.prepareTool(for: point) }
         addSubview(canvas)
 
         for view in [pagesView, desk] {
@@ -168,17 +178,20 @@ final class PagedCanvasView: UIView {
         addSubview(shapeHandles)
         canvas.addGestureRecognizer(shapeDragGesture)
 
-        updateDeskColor()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.updateDeskColor() }
+        updateAppearance()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in self.updateAppearance() }
         applyTool()
         applyInput()
-        keyboardObserver = NotificationCenter.default.addObserver(
-            forName: UIResponder.keyboardWillShowNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.keepKeyboardAway() }
-        }
+        observe(UIResponder.keyboardWillShowNotification) { $0.keepKeyboardAway() }
+        observe(UIApplication.willEnterForegroundNotification) { $0.updateAppearance() }
+    }
+
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor (PagedCanvasView) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { action(self) }
+            }
+        })
     }
 
     @available(*, unavailable)
@@ -188,12 +201,91 @@ final class PagedCanvasView: UIView {
 
     isolated deinit {
         inkSettling?.cancel()
-        keyboardObserver.map(NotificationCenter.default.removeObserver)
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
-    /// The desk lies inside the canvas, which is always light, and has to follow the app's appearance itself.
-    private func updateDeskColor() {
+    // MARK: Appearance
+
+    /// Shows the desk and the paper in the app's appearance.
+    ///
+    /// Where the app is dark, paper is dark and PencilKit draws ink in lighter colours that stand out
+    /// from it; the strokes themselves keep their colours. Pages of a PDF stay light. The canvas draws
+    /// all its ink in one appearance, so on dark paper's canvas the ink of PDF pages is held in the
+    /// colours that PencilKit turns into its own. Without any paper the canvas stays light.
+    ///
+    /// The system switches the appearance back and forth to take pictures of an app in the background.
+    /// The canvas waits until the app returns.
+    private func updateAppearance() {
+        guard UIApplication.shared.applicationState != .background else { return }
         desk.deskColor = Self.deskColor.resolvedColor(with: traitCollection)
+        let appearance: PaperAppearance = hasPaper && traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        // What cannot be done under a tool is done once its ink has settled.
+        guard appearance != paperAppearance, canReplaceInk else { return }
+        if hasUnreportedInk {
+            reportInkChanges()
+        }
+        deselectShape()
+        paperAppearance = appearance
+        canvas.overrideUserInterfaceStyle = appearance.interfaceStyle
+
+        let strokes = canvas.drawing.strokes
+        if strokes.contains(where: isOnPDF) {
+            let recolored = strokes.map { isOnPDF($0) ? $0.withColorForOtherAppearance : $0 }
+            replaceInk(with: recolored)
+            let ink = DocumentInk.pageInk(in: recolored, layout: layout)
+            for pageID in inkRecord.pageIDs {
+                inkRecord.set(indexByPageID[pageID].flatMap { ink[$0] } ?? [], for: pageID)
+            }
+            reportedInk = (recolored.count, recolored.last?.id)
+        }
+        applyTool()
+        for pageID in Array(pageViews.keys) {
+            endDisplaying(pageID)
+        }
+        refresh()
+    }
+
+    private func isPDF(pageAt index: Int) -> Bool {
+        pages[index].paperAppearance(in: .dark) == .light
+    }
+
+    private func isOnPDF(_ stroke: PKStroke) -> Bool {
+        DocumentInk.pageIndex(of: stroke, layout: layout).map(isPDF) ?? false
+    }
+
+    /// Whether the canvas holds the ink of a page in other colours than the notebook.
+    private func convertsInk(ofPageAt index: Int) -> Bool {
+        paperAppearance == .dark && isPDF(pageAt: index)
+    }
+
+    /// Turns the ink of a page from the colours of the notebook into those of the canvas or back.
+    private func converted(_ strokes: [PKStroke], ofPageAt index: Int) -> [PKStroke] {
+        convertsInk(ofPageAt: index) ? strokes.map(\.withColorForOtherAppearance) : strokes
+    }
+
+    /// Gives strokes that came from paper onto a PDF page, or the other way round, the colours of the
+    /// page they are on now. The pen's colours tell which page a stroke was drawn on.
+    ///
+    /// - Returns: The strokes, or `nil` when all of them have the right colours.
+    private func strokesInColorsOfTheirPages(_ strokes: [PKStroke]) -> [PKStroke]? {
+        guard paperAppearance == .dark else { return nil }
+        var isChanged = false
+        let colored = strokes.map { stroke in
+            guard let isConverted = stroke.ink.isConvertedPenColor, isConverted != isOnPDF(stroke) else { return stroke }
+            isChanged = true
+            return stroke.withColorForOtherAppearance
+        }
+        return isChanged ? colored : nil
+    }
+
+    /// The pen draws in the colour that is right for the page it is about to touch.
+    private func prepareTool(for point: CGPoint) {
+        guard paperAppearance == .dark, !isToolInUse, tools.tool == .pen,
+              let index = layout.pageIndex(nearestTo: canvas.convert(point, to: pagesView).y),
+              isPDF(pageAt: index) != isToolSetForPDF
+        else { return }
+        isToolSetForPDF.toggle()
+        setPencilKitTool()
     }
 
     // MARK: Layout
@@ -365,7 +457,7 @@ final class PagedCanvasView: UIView {
         guard let delegate else { return }
         let page = pages[index]
         let view = reusablePageViews.popLast() ?? PageBackgroundView(renderPool: renderPool)
-        view.display(pageSize: page.size.cgSize, renderer: delegate.backgroundRenderer(for: page))
+        view.display(pageSize: page.size.cgSize, renderer: delegate.backgroundRenderer(for: page, appearance: paperAppearance))
         place(view, atPageAt: index)
         pagesView.addSubview(view)
         pageViews[page.id] = view
@@ -500,8 +592,9 @@ final class PagedCanvasView: UIView {
         guard canReplaceInk, !arrivedInk.isEmpty else { return }
         var arrived: [Int: [PKStroke]] = [:]
         var wasDrawnOn = false
-        for (pageID, ink) in arrivedInk {
+        for (pageID, stored) in arrivedInk {
             guard let index = indexByPageID[pageID] else { continue }
+            let ink = converted(stored, ofPageAt: index)
             arrived[index] = ink
             inkRecord.set(ink, for: pageID)
             wasDrawnOn = pagesDrawnOnEarly.remove(pageID) != nil || wasDrawnOn
@@ -573,6 +666,7 @@ final class PagedCanvasView: UIView {
         if hasUnreportedInk {
             reportInkChanges()
         }
+        updateAppearance()
         showArrivedInk()
         releaseDistantInk(isScrolling: isScrolling)
         if let editedShape, !canvas.drawing.strokes.contains(where: { $0.id == editedShape.strokeID }) {
@@ -608,7 +702,10 @@ final class PagedCanvasView: UIView {
                     log.record("stroke", StrokeRecord(stroke, zoom: canvas.zoomScale))
                 }
             }
-            let steps = drawn.map { DocumentInk.strokesSplitAtPages([$0], layout: layout) ?? [$0] }
+            let steps = drawn.map { stroke in
+                let parts = DocumentInk.strokesSplitAtPages([stroke], layout: layout) ?? [stroke]
+                return strokesInColorsOfTheirPages(parts) ?? parts
+            }
             let parts = steps.flatMap { $0 }
             if parts.map(\.id) != drawn.map(\.id) {
                 strokes.replaceSubrange((strokes.count - drawn.count)..., with: parts)
@@ -623,9 +720,10 @@ final class PagedCanvasView: UIView {
             }
             return
         }
-        if let split = DocumentInk.strokesSplitAtPages(strokes, layout: layout) {
-            strokes = split
-            replaceInk(with: split)
+        let split = DocumentInk.strokesSplitAtPages(strokes, layout: layout)
+        if let changed = strokesInColorsOfTheirPages(split ?? strokes) ?? split {
+            strokes = changed
+            replaceInk(with: changed)
         }
         let comparison = inkRecord.compare(with: strokes, layout: layout, pageIDs: pageIDs)
         DiagnosticsLog.shared?.record("inkCompared", InkComparisonRecord(
@@ -642,7 +740,12 @@ final class PagedCanvasView: UIView {
             requestInk(of: pageID)
         }
         if !comparison.changes.isEmpty {
-            delegate?.canvasDidChangeInk(comparison.changes)
+            delegate?.canvasDidChangeInk(comparison.changes.map { change in
+                guard let index = indexByPageID[change.pageID], convertsInk(ofPageAt: index) else { return change }
+                return PageInkChange(
+                    pageID: change.pageID, before: converted(change.before, ofPageAt: index), after: converted(change.after, ofPageAt: index)
+                )
+            })
         }
     }
 
@@ -686,9 +789,7 @@ final class PagedCanvasView: UIView {
     }
 
     private func applyTool() {
-        if let tool = tools.pencilKitTool(documentScale: Self.documentScale) {
-            canvas.tool = tool
-        }
+        setPencilKitTool()
         let isErasing = tools.tool == .eraser
         canvas.drawingGestureRecognizer.isEnabled = !isErasing
         eraserGesture.isEnabled = isErasing
@@ -700,6 +801,13 @@ final class PagedCanvasView: UIView {
         }
         applySelectionGestures()
         eraserIndicator.hide()
+    }
+
+    private func setPencilKitTool() {
+        let color = paperAppearance == .dark && isToolSetForPDF ? tools.penColor.uiColor.forOtherAppearance : nil
+        if let tool = tools.pencilKitTool(documentScale: Self.documentScale, color: color) {
+            canvas.tool = tool
+        }
     }
 
     // MARK: Shapes
@@ -1148,8 +1256,8 @@ final class PagedCanvasView: UIView {
         let bounds = drawing.bounds
         guard !bounds.isEmpty else { return }
         var image = UIImage()
-        // The ink keeps its light-mode colours, as in the canvas.
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+        // In the colours that the canvas shows it in.
+        UITraitCollection(userInterfaceStyle: canvas.overrideUserInterfaceStyle).performAsCurrent {
             image = drawing.image(from: bounds, scale: pixelsPerPoint)
         }
         let fading = UIImageView(image: image)
@@ -1224,12 +1332,14 @@ extension PagedCanvasView: PagedCanvasControlling {
         pages = newPages
         pageIDs = newPages.map(\.id)
         indexByPageID = Dictionary(uniqueKeysWithValues: zip(pageIDs, pageIDs.indices))
+        hasPaper = pages.indices.contains { !isPDF(pageAt: $0) }
         layout = PageStackLayout(pageSizes: newPages.map(\.size.cgSize), scale: Self.documentScale)
         currentPageIndex = nil
         for pageID in pageViews.keys.filter({ indexByPageID[$0] == nil }) {
             endDisplaying(pageID)
         }
         moveInk(from: oldPageIDs, in: oldLayout)
+        updateAppearance()
         guard viewportSize != .zero else { return }
 
         applyLayout(zoom: canvas.zoomScale)
@@ -1246,12 +1356,13 @@ extension PagedCanvasView: PagedCanvasControlling {
         inkDidSettle()
     }
 
-    func setInk(_ strokes: [PKStroke], for pageID: Page.ID) {
+    func setInk(_ stored: [PKStroke], for pageID: Page.ID) {
         deselectShape()
         if arrivedInk[pageID] != nil {
-            arrivedInk[pageID] = strokes
+            arrivedInk[pageID] = stored
         }
         guard inkRecord.contains(pageID), let index = indexByPageID[pageID] else { return }
+        let strokes = converted(stored, ofPageAt: index)
         let agrees = reportedInk != nil && !hasUnreportedInk
         let ink = DocumentInk.strokes(canvas.drawing.strokes, replacingPageAt: index, with: strokes, layout: layout)
         replaceInk(with: ink)
@@ -1349,6 +1460,7 @@ extension PagedCanvasView: PKCanvasViewDelegate {
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         DiagnosticsLog.shared?.record("zoom", ["scale": Rounded(scale, places: 3)])
         isZooming = false
+        updateAppearance()
         settle()
         showArrivedInk()
     }
@@ -1369,6 +1481,13 @@ extension PagedCanvasView: UIPencilInteractionDelegate {
 /// The PencilKit canvas of a notebook.
 private final class InkCanvasView: PKCanvasView {
     var notebookUndoManager: UndoManager?
+    /// Called with the place of a touch, or of a pencil that hovers, before any gesture gets it.
+    var onTouch: ((CGPoint) -> Void)?
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        onTouch?(point)
+        return super.hitTest(point, with: event)
+    }
 
     /// PencilKit records its undo steps in the manager it finds here. The notebook's manager records
     /// nothing and passes undoing on to the notebook's own history.

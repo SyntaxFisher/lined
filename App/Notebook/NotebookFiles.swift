@@ -54,6 +54,29 @@ actor NotebookFiles {
         return (id, source, source.pageSizes)
     }
 
+    /// Copies PDFs of this notebook to a temporary folder for pasting their pages elsewhere. PDFs that
+    /// are missing are left out.
+    func copyPDFSources(_ ids: Set<PDFSource.ID>) throws -> [PDFSource.ID: URL] {
+        guard !ids.isEmpty else { return [:] }
+        let fileManager = FileManager.default
+        let folder = try TemporaryFolder.make()
+        var copies: [PDFSource.ID: URL] = [:]
+        for id in ids {
+            let source = package.pdfSourceURL(id)
+            guard fileManager.fileExists(atPath: source.path(percentEncoded: false)) else { continue }
+            let copy = folder.appending(path: "\(id).pdf", directoryHint: .notDirectory)
+            try fileManager.copyItem(at: source, to: copy)
+            copies[id] = copy
+        }
+        return copies
+    }
+
+    /// Takes in a PDF whose pages are pasted, under the identifier it has in the notebook it comes from.
+    func addPDFSource(_ id: PDFSource.ID, copying url: URL) throws -> PDFDocumentSource {
+        try package.addPDFSource(copying: url, as: id)
+        return try PDFDocumentSource(url: package.pdfSourceURL(id))
+    }
+
     /// The page's stored ink, or an empty drawing when the page has none. A drawing that cannot be
     /// decoded is moved aside rather than overwritten by the next save.
     func loadDrawing(for pageID: Page.ID) -> PKDrawing {

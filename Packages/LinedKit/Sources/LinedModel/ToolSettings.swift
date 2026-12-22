@@ -5,7 +5,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Sendable {
     case lasso
 }
 
-/// A colour of ink. Paper is light in every appearance, so a colour is one fixed value.
+/// A colour of ink. It is stored as it looks on light paper; where paper is dark, only the view of it changes.
 public enum InkColor: String, Codable, CaseIterable, Sendable {
     case black, gray, blue, green, orange, red, purple, brown
 

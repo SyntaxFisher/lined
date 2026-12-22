@@ -81,10 +81,20 @@ struct NotebookDocumentTests {
         let second = first.successor()
         document.insert(second, at: 1)
 
-        #expect(throws: NotebookDocumentError.pageNotFound) { try document.removePage(Page.ID()) }
-        #expect(try document.removePage(first.id) == first)
-        #expect(throws: NotebookDocumentError.cannotRemoveLastPage) { try document.removePage(second.id) }
+        #expect(throws: NotebookDocumentError.pageNotFound) { try document.removePages([first.id, Page.ID()]) }
+        #expect(throws: NotebookDocumentError.cannotRemoveAllPages) { try document.removePages([first.id, second.id]) }
+        #expect(document.pages == [first, second])
+        try document.removePages([first.id])
         #expect(document.pages == [second])
+    }
+
+    @Test func removesSeveralPagesAtOnce() throws {
+        let pages = (0..<5).map { _ in Page(size: .a4(.portrait), background: .paper(.blank)) }
+        var document = try #require(NotebookDocument(pages: pages))
+
+        try document.removePages([pages[0].id, pages[3].id])
+
+        #expect(document.pages == [pages[1], pages[2], pages[4]])
     }
 
     @Test func successorContinuesThePaperAndFollowsPDFPagesWithBlankPaper() {

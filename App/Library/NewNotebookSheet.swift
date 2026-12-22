@@ -69,14 +69,17 @@ struct NewNotebookSheet: View {
 private struct PaperTemplatePicker: View {
     @Binding var selection: PaperTemplate
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let appearance = PaperAppearance(colorScheme)
         HStack(alignment: .top, spacing: 16) {
             ForEach(PaperTemplate.allCases, id: \.self) { template in
                 Button {
                     selection = template
                 } label: {
                     VStack(spacing: 8) {
-                        PagePicture(image: Self.previews[template], aspectRatio: 0.75)
+                        PagePicture(image: Self.previews[appearance]?[template], aspectRatio: 0.75, paper: appearance)
                             .overlay {
                                 if template == selection {
                                     RoundedRectangle(cornerRadius: PagePicture.cornerRadius)
@@ -96,13 +99,18 @@ private struct PaperTemplatePicker: View {
     }
 
     /// The top-left corner of each paper at reading size, drawn by the renderer the pages use.
-    private static let previews: [PaperTemplate: CGImage] = {
+    private static let previews: [PaperAppearance: [PaperTemplate: CGImage]] = [
+        .light: previews(on: .light),
+        .dark: previews(on: .dark),
+    ]
+
+    private static func previews(on appearance: PaperAppearance) -> [PaperTemplate: CGImage] {
         let pageSize = PageSize.a4(.portrait).cgSize
         let corner = CGRect(x: 0, y: 0, width: 150, height: 200)
         return Dictionary(uniqueKeysWithValues: PaperTemplate.allCases.compactMap { template in
             PageRasterizer
-                .image(of: PaperBackgroundRenderer(template: template), pageSize: pageSize, region: corner, scale: 3)
+                .image(of: PaperBackgroundRenderer(template: template, appearance: appearance), pageSize: pageSize, region: corner, scale: 3)
                 .map { (template, $0) }
         })
-    }()
+    }
 }

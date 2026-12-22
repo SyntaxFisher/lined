@@ -38,6 +38,18 @@ struct PaperRenderingTests {
         }
     }
 
+    @Test func darkPaperIsDarkAndItsRulingStandsOut() throws {
+        let region = CGRect(origin: .zero, size: pageSize)
+        for template in PaperTemplate.allCases {
+            let renderer = PaperBackgroundRenderer(template: template, appearance: .dark)
+            let bitmap = Bitmap(try #require(PageRasterizer.image(of: renderer, pageSize: pageSize, region: region, scale: 2)))
+            let paper = bitmap.color(x: 2, y: 2)
+            #expect(max(paper.red, paper.green, paper.blue) < 40)
+            let ruled = bitmap.colors.count { $0.green > paper.green + 15 }
+            #expect(template == .blank ? ruled == 0 : ruled > 1_000, "\(template)")
+        }
+    }
+
     @Test func aRegionMatchesTheSamePartOfTheWholePage() throws {
         let whole = try render(.squared)
         let part = try render(.squared, region: CGRect(x: 100, y: 200, width: 60, height: 40))
@@ -117,6 +129,12 @@ struct PDFRenderingTests {
         let paperPage = Page(size: size, background: .paper(.dotted))
 
         #expect(paperPage.backgroundRenderer { _ in nil } is PaperBackgroundRenderer)
+        #expect(paperPage.backgroundRenderer { _ in nil }.paperAppearance == .light)
+        #expect(paperPage.backgroundRenderer(appearance: .dark) { _ in nil }.paperAppearance == .dark)
+        // A PDF page keeps its colours, and stays light without its PDF as well.
+        #expect(pdfPage.backgroundRenderer(appearance: .dark) { _ in source }.paperAppearance == .light)
+        #expect(pdfPage.backgroundRenderer(appearance: .dark) { _ in nil }.paperAppearance == .light)
+        #expect(pdfPage.paperAppearance(in: .dark) == .light && paperPage.paperAppearance(in: .dark) == .dark)
         #expect(pdfPage.backgroundRenderer { $0 == sourceID ? source : nil } is PDFPageBackgroundRenderer)
         #expect((pdfPage.backgroundRenderer { _ in nil } as? PaperBackgroundRenderer)?.template == .blank)
     }

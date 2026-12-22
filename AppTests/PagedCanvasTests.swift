@@ -9,7 +9,7 @@ import UIKit
 
 /// A paged canvas in a window of the app, driven the way PencilKit drives it.
 @MainActor
-private final class CanvasHarness: PagedCanvasDelegate {
+final class CanvasHarness: PagedCanvasDelegate {
     let undoManager = NotebookUndoManager()
     let view = PagedCanvasView(frame: CGRect(x: 0, y: 0, width: 834, height: 1194))
     let pages: [Page]
@@ -19,13 +19,20 @@ private final class CanvasHarness: PagedCanvasDelegate {
     /// The ink the notebook holds for each page, by index, in page points.
     private let storedInk: [Int: [PKStroke]]
 
-    init(pageCount: Int = 3, storedInk: [Int: [PKStroke]] = [:]) async throws {
+    /// - Parameter pdfPages: The pages, by index, that show a PDF and not paper.
+    init(
+        pageCount: Int = 3, pdfPages: Set<Int> = [], storedInk: [Int: [PKStroke]] = [:], style: UIUserInterfaceStyle = .light
+    ) async throws {
         self.storedInk = storedInk
-        pages = (0..<pageCount).map { _ in Page(size: PageSize.a4(.portrait), background: .paper(.squared)) }
+        let pdf = PDFSource.ID()
+        pages = (0..<pageCount).map { index in
+            Page(size: PageSize.a4(.portrait), background: pdfPages.contains(index) ? .pdf(source: pdf, pageIndex: index) : .paper(.squared))
+        }
         layout = PageStackLayout(pageSizes: pages.map(\.size.cgSize), scale: PagedCanvasView.documentScale)
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)
         window.frame = view.frame
+        window.overrideUserInterfaceStyle = style
         window.addSubview(view)
         window.isHidden = false
         view.delegate = self
@@ -63,12 +70,17 @@ private final class CanvasHarness: PagedCanvasDelegate {
         try await Task.sleep(for: .milliseconds(400))
     }
 
+    func setStyle(_ style: UIUserInterfaceStyle) async throws {
+        window.overrideUserInterfaceStyle = style
+        try await settle()
+    }
+
     func close() {
         window.isHidden = true
     }
 
-    func backgroundRenderer(for page: Page) -> any PageBackgroundRenderer {
-        page.backgroundRenderer { _ in nil }
+    func backgroundRenderer(for page: Page, appearance: PaperAppearance) -> any PageBackgroundRenderer {
+        page.backgroundRenderer(appearance: appearance) { _ in nil }
     }
 
     func ink(for pageID: Page.ID) async -> [PKStroke] {

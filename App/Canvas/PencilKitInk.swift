@@ -1,5 +1,6 @@
 import LinedInk
 import LinedModel
+import LinedRendering
 import PencilKit
 
 /// A change to a page's ink as PencilKit draws it.
@@ -132,7 +133,24 @@ extension PKStroke {
     }
 
     /// How wide the stroke's line is in the coordinates of its drawing.
-    var lineWidthInDrawing: CGFloat { 2 * (pointSizeInDrawing - 2) }
+    var lineWidthInDrawing: CGFloat { Self.lineWidth(forPointSize: pointSizeInDrawing) }
+
+    /// How wide PencilKit draws an even line through points of a size.
+    nonisolated static func lineWidth(forPointSize size: CGFloat) -> CGFloat { 2 * (size - 2) }
+
+    /// The same stroke as a new one with an identity of its own.
+    nonisolated var duplicate: PKStroke { withInk(ink) }
+
+    /// The stroke in the colour that PencilKit shows its own colour in on paper of the other
+    /// appearance. Doing it twice gives the first colour back.
+    nonisolated var withColorForOtherAppearance: PKStroke {
+        withInk(PKInk(ink.inkType, color: ink.color.forOtherAppearance))
+    }
+
+    /// A canvas draws a stroke again only when its identity changes, so this is a new stroke.
+    private nonisolated func withInk(_ ink: PKInk) -> PKStroke {
+        PKStroke(ink: ink, path: path, transform: transform, mask: mask, randomSeed: randomSeed)
+    }
 
     /// The points of the stroke's path where its line shows, in the coordinates of its drawing.
     var shownPoints: [CGPoint] {
@@ -146,13 +164,15 @@ extension ToolSettings {
     /// The tool as PencilKit applies it on a canvas that draws in document points, or `nil` for the
     /// eraser, which the canvas works itself.
     ///
-    /// - Parameter documentScale: Document points per page point. The settings give widths in page points.
-    func pencilKitTool(documentScale: CGFloat) -> (any PKTool)? {
+    /// - Parameters:
+    ///   - documentScale: Document points per page point. The settings give widths in page points.
+    ///   - color: The colour the canvas is to draw in, if not the pen's own.
+    func pencilKitTool(documentScale: CGFloat, color: UIColor? = nil) -> (any PKTool)? {
         switch tool {
         case .pen:
             PKInkingTool(
                 .monoline,
-                color: penColor.uiColor,
+                color: color ?? penColor.uiColor,
                 width: PKInkingTool.InkType.monoline.validWidthRange.clamping(penLineWidth * documentScale)
             )
         case .eraser:
@@ -168,6 +188,41 @@ extension InkColor {
         let (red, green, blue) = components
         return UIColor(red: red, green: green, blue: blue, alpha: 1)
     }
+
+    /// The colour as ink of it shows on the paper.
+    func uiColor(on paper: PaperAppearance) -> UIColor {
+        paper == .dark ? uiColor.forOtherAppearance : uiColor
+    }
+}
+
+extension UIColor {
+    /// How PencilKit shows ink of this colour where the appearance is dark. The hue stays and light
+    /// and dark change places, so the same conversion leads back.
+    nonisolated var forOtherAppearance: UIColor {
+        PKInkingTool.convertColor(self, from: .light, to: .dark)
+    }
+}
+
+extension PKInk {
+    /// Whether this is a colour of the pen as converted for the other appearance, or `nil` for a
+    /// colour that is not the pen's.
+    var isConvertedPenColor: Bool? {
+        if InkColor.allCases.contains(where: { color.isNearly($0.uiColor) }) { return false }
+        if InkColor.allCases.contains(where: { color.isNearly($0.uiColor.forOtherAppearance) }) { return true }
+        return nil
+    }
+}
+
+private extension UIColor {
+    func isNearly(_ other: UIColor) -> Bool {
+        guard let own = cgColor.components, let others = other.cgColor.components, own.count == others.count else { return false }
+        return zip(own, others).allSatisfy { abs($0 - $1) < 0.002 }
+    }
+}
+
+extension PaperAppearance {
+    /// The interface style in which PencilKit draws ink for this paper.
+    nonisolated var interfaceStyle: UIUserInterfaceStyle { self == .dark ? .dark : .light }
 }
 
 private extension ClosedRange<CGFloat> {

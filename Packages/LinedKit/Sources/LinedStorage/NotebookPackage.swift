@@ -63,11 +63,15 @@ public struct NotebookPackage: Equatable, Sendable {
         sourcesDirectory.appending(path: "\(id).pdf", directoryHint: .notDirectory)
     }
 
-    /// Copies a PDF into the package under a new identifier. The copy appears under its final name
-    /// only once it is complete. Until a page refers to it, housekeeping may remove it again.
-    public func addPDFSource(copying url: URL) throws -> PDFSource.ID {
-        let id = PDFSource.ID()
+    /// Copies a PDF into the package. The copy appears under its final name only once it is complete.
+    /// Until a page refers to it, housekeeping may remove it again.
+    ///
+    /// - Parameter id: The identifier of a PDF that comes from another notebook and keeps it, so that
+    ///   the package holds the file once however often its pages are pasted. A new one by default.
+    @discardableResult
+    public func addPDFSource(copying url: URL, as id: PDFSource.ID = PDFSource.ID()) throws -> PDFSource.ID {
         let fileManager = FileManager.default
+        guard !fileManager.itemExists(at: pdfSourceURL(id)) else { return id }
         try fileManager.createDirectory(at: sourcesDirectory, withIntermediateDirectories: true)
         let partial = sourcesDirectory.appending(path: "\(id).partial", directoryHint: .notDirectory)
         defer { try? fileManager.removeItem(at: partial) }

@@ -104,20 +104,19 @@ final class NotebookSession: NotebookHistory {
     /// Where new pages go.
     enum PagePlacement {
         case afterCurrentPage
+        case after(Page.ID)
         case atEnd
     }
 
     /// The page that new pages at `placement` follow, whose size a new page of paper takes.
     func pageBefore(_ placement: PagePlacement) -> Page {
-        switch placement {
-        case .afterCurrentPage: currentPage
-        case .atEnd: pages[pages.count - 1]
-        }
+        pages[insertionIndex(for: placement) - 1]
     }
 
     private func insertionIndex(for placement: PagePlacement) -> Int {
         switch placement {
         case .afterCurrentPage: min(currentPageIndex, pages.count - 1) + 1
+        case .after(let pageID): (document.index(of: pageID) ?? pages.count - 1) + 1
         case .atEnd: pages.count
         }
     }
@@ -163,11 +162,59 @@ final class NotebookSession: NotebookHistory {
         currentPageIndex = updated.index(of: readerPageID) ?? currentPageIndex
     }
 
-    func deletePage(_ pageID: Page.ID) async {
+    /// Deletes the pages for good. At least one page has to remain.
+    func deletePages(_ pageIDs: Set<Page.ID>) async {
         var updated = document
-        guard (try? updated.removePage(pageID)) != nil else { return }
+        guard (try? updated.removePages(pageIDs)) != nil else { return }
         await apply(updated)
-        try? await files.removeUnreferencedResources(keeping: updated)
+        // Pages may have been added while the document was written.
+        pdfSources = pdfSources.filter { document.referencedPDFSources.contains($0.key) }
+        try? await files.removeUnreferencedResources(keeping: document)
+    }
+
+    /// The pages as they are now, in the order of the notebook, for pasting them here or elsewhere.
+    func copyPages(_ pageIDs: Set<Page.ID>) async throws -> CopiedPages {
+        canvas?.reportPendingInk()
+        var items: [CopiedPages.Item] = []
+        var sources: Set<PDFSource.ID> = []
+        for page in pages where pageIDs.contains(page.id) {
+            items.append(CopiedPages.Item(size: page.size, background: page.background, drawing: await ink.drawing(for: page.id)))
+            if case .pdf(let source, _) = page.background { sources.insert(source) }
+        }
+        return CopiedPages(items: items, pdfSources: try await files.copyPDFSources(sources))
+    }
+
+    /// Adds copies of the pages with ink of their own, and shows the first of them.
+    func pastePages(_ copied: CopiedPages, placement: PagePlacement = .afterCurrentPage) async {
+        do {
+            for (id, url) in copied.pdfSources where pdfSources[id] == nil {
+                pdfSources[id] = try await files.addPDFSource(id, copying: url)
+            }
+            var pasted: [Page] = []
+            for item in copied.items {
+                let page = Page(size: item.size, background: item.background)
+                try await files.saveDrawing(PKDrawing(strokes: item.drawing.strokes.map(\.duplicate)), for: page.id)
+                pasted.append(page)
+            }
+            guard let first = pasted.first else { return }
+            var updated = document
+            updated.insert(pasted, at: insertionIndex(for: placement))
+            await apply(updated)
+            canvas?.scroll(to: first.id, animated: true)
+        } catch {
+            failureMessage = ErrorMessage.text(for: error)
+        }
+    }
+
+    // MARK: Export
+
+    /// Writes the pages, or the whole notebook, to a temporary PDF with everything that was drawn so far.
+    func exportPDF(of pageIDs: Set<Page.ID>? = nil, titled title: String) async throws -> URL {
+        canvas?.reportPendingInk()
+        let exported = pages.filter { pageIDs?.contains($0.id) ?? true }
+        return try await PDFExport.write(exported, titled: title, pdfSources: pdfSources) { [ink] pageID in
+            await ink.drawing(for: pageID)
+        }
     }
 
     private func apply(_ updated: NotebookDocument) async {
@@ -245,12 +292,14 @@ final class NotebookSession: NotebookHistory {
 
     // MARK: Thumbnails
 
-    func thumbnail(for page: Page) async -> CGImage? {
-        let key = "\(page.id)#\(inkRevisions[page.id, default: 0])" as NSString
+    /// - Parameter appearance: How paper looks where the picture is shown.
+    func thumbnail(for page: Page, appearance: PaperAppearance) async -> CGImage? {
+        let paper = page.paperAppearance(in: appearance)
+        let key = "\(page.id)#\(inkRevisions[page.id, default: 0])#\(paper)" as NSString
         if let cached = thumbnails.object(forKey: key) { return cached }
         let image = await PageThumbnailRenderer.image(
             pageSize: page.size.cgSize,
-            background: backgroundRenderer(for: page),
+            background: backgroundRenderer(for: page, appearance: paper),
             drawing: await ink.drawing(for: page.id),
             maxPixelLength: 480
         )
@@ -262,8 +311,8 @@ final class NotebookSession: NotebookHistory {
 }
 
 extension NotebookSession: PagedCanvasDelegate {
-    func backgroundRenderer(for page: Page) -> any PageBackgroundRenderer {
-        page.backgroundRenderer { pdfSources[$0] }
+    func backgroundRenderer(for page: Page, appearance: PaperAppearance) -> any PageBackgroundRenderer {
+        page.backgroundRenderer(appearance: appearance) { pdfSources[$0] }
     }
 
     func ink(for pageID: Page.ID) async -> [PKStroke] {

@@ -39,6 +39,7 @@ public final class PDFDocumentSource: @unchecked Sendable {
 
 struct PDFPageBackgroundRenderer: PageBackgroundRenderer, @unchecked Sendable {
     let page: CGPDFPage
+    let paperAppearance = PaperAppearance.light
 
     static func displaySize(of page: CGPDFPage) -> CGSize {
         let box = page.getBoxRect(.cropBox)

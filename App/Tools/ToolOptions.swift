@@ -1,9 +1,11 @@
 import LinedModel
+import LinedRendering
 import SwiftUI
 
 /// The options of the selected tool, as they unfold inside the tool bar.
 struct ToolOptions: View {
     @Binding var settings: ToolSettings
+    let paper: PaperAppearance
     /// Whether the options stand in a column, for a bar at the side of the canvas.
     let isColumn: Bool
 
@@ -12,7 +14,7 @@ struct ToolOptions: View {
         stack {
             switch settings.tool {
             case .pen:
-                ColorChoices(colors: InkColor.allCases, selection: $settings.penColor, isColumn: isColumn)
+                ColorChoices(colors: InkColor.allCases, selection: $settings.penColor, paper: paper, isColumn: isColumn)
                 ToolBarSeparator(isAcross: isColumn)
                 WidthChoices(selection: $settings.penWidth, isColumn: isColumn)
             case .eraser:
@@ -34,6 +36,7 @@ struct ToolOptions: View {
 private struct ColorChoices: View {
     let colors: [InkColor]
     @Binding var selection: InkColor
+    let paper: PaperAppearance
     let isColumn: Bool
 
     var body: some View {
@@ -54,7 +57,7 @@ private struct ColorChoices: View {
         Button {
             selection = color
         } label: {
-            InkDot(color: Color(color))
+            InkDot(color: Color(uiColor: color.uiColor(on: paper)))
                 .frame(width: 24, height: 24)
                 .padding(4)
                 .overlay {

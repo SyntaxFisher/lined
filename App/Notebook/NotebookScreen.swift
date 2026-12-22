@@ -1,4 +1,5 @@
 import LinedModel
+import LinedRendering
 import SwiftUI
 
 /// Opens a notebook and shows its editor.
@@ -24,7 +25,7 @@ struct NotebookScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.secondarySystemBackground))
+        .background(Color(uiColor: PagedCanvasView.deskColor))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard session == nil else { return }
@@ -43,13 +44,14 @@ private struct NotebookEditor: View {
     @Environment(LibraryModel.self) private var library
     @Environment(LibraryNavigator.self) private var navigator
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isShowingPages = false
     @State private var toolBar = ToolBarModel()
 
     var body: some View {
         canvas
             .overlay {
-                FloatingToolBar(model: toolBar)
+                FloatingToolBar(model: toolBar, paper: session.currentPage.paperAppearance(in: PaperAppearance(colorScheme)))
             }
             .navigationTitle(title)
             .toolbar {
@@ -80,13 +82,7 @@ private struct NotebookEditor: View {
             .sheet(isPresented: $isShowingPages) {
                 PageOverview(session: session)
             }
-            .overlay {
-                if session.isImporting {
-                    ProgressView("Importing…")
-                        .padding(24)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 16))
-                }
-            }
+            .progressOverlay("Importing…", isShown: session.isImporting)
             .alert("The PDF could not be imported", isPresented: $session.importFailureMessage.isPresent) {
                 Button("OK") {}
             } message: {
@@ -138,12 +134,13 @@ private struct NotebookEditor: View {
     }
 }
 
-/// Adds pages: a page of paper, or the pages of a PDF.
+/// Adds pages: a page of paper, the pages of a PDF, or pages that were copied.
 struct AddPageMenu<Label: View>: View {
     let session: NotebookSession
     var placement = NotebookSession.PagePlacement.afterCurrentPage
     @ViewBuilder let label: Label
 
+    @Environment(AppEnvironment.self) private var environment
     @State private var isChoosingPDF = false
 
     var body: some View {
@@ -155,12 +152,28 @@ struct AddPageMenu<Label: View>: View {
             }
             Divider()
             Button("Import PDF…", systemImage: "arrow.down.doc") { isChoosingPDF = true }
+            PastePagesButton(clipboard: environment.pageClipboard, session: session, placement: placement)
         } label: {
             label
         }
         .fileImporter(isPresented: $isChoosingPDF, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
                 Task { await session.importPDFs(from: urls, placement: placement) }
+            }
+        }
+    }
+}
+
+/// Pastes the pages that were copied. Shows only when there are any.
+struct PastePagesButton: View {
+    let clipboard: PageClipboard
+    let session: NotebookSession
+    let placement: NotebookSession.PagePlacement
+
+    var body: some View {
+        if let copied = clipboard.pages {
+            Button(copied.items.count == 1 ? "Paste Page" : "Paste \(copied.items.count) Pages", systemImage: "doc.on.clipboard") {
+                Task { await session.pastePages(copied, placement: placement) }
             }
         }
     }

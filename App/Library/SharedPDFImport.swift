@@ -44,13 +44,7 @@ private struct SharedPDFImport: ViewModifier {
             } message: {
                 Text(choiceMessage)
             }
-            .overlay {
-                if isImporting {
-                    ProgressView("Importing…")
-                        .padding(24)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 16))
-                }
-            }
+            .progressOverlay("Importing…", isShown: isImporting)
     }
 
     private var choiceTitle: String {

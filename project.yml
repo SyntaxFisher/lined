@@ -39,6 +39,10 @@ targets:
       - package: LinedKit
         product: LinedModel
       - package: LinedKit
+        product: LinedStorage
+      - package: LinedKit
+        product: LinedRendering
+      - package: LinedKit
         product: LinedLayout
       - package: LinedKit
         product: LinedInk

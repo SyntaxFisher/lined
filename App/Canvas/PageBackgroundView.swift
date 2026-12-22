@@ -21,9 +21,7 @@ final class PageBackgroundView: UIView {
         self.renderPool = renderPool
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        backgroundColor = .white
         clipsToBounds = true
-        layer.borderColor = UIColor(white: 0, alpha: 0.14).cgColor
         layer.borderWidth = 0.5
         layer.addSublayer(base.layer)
         layer.addSublayer(detail.layer)
@@ -38,6 +36,9 @@ final class PageBackgroundView: UIView {
         reset()
         self.pageSize = pageSize
         self.renderer = renderer
+        let paper = renderer.paperAppearance
+        layer.backgroundColor = paper.paperColor
+        layer.borderColor = paper == .dark ? UIColor(white: 1, alpha: 0.12).cgColor : UIColor(white: 0, alpha: 0.14).cgColor
         bounds = CGRect(origin: .zero, size: pageSize)
     }
 

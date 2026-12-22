@@ -59,7 +59,7 @@ enum DiagnosticsReport {
             try drawing.dataRepresentation().write(to: pagesFolder.appending(path: "page-\(index + 1).drawing"))
             let picture = await PageThumbnailRenderer.image(
                 pageSize: page.size.cgSize,
-                background: session.backgroundRenderer(for: page),
+                background: session.backgroundRenderer(for: page, appearance: .light),
                 drawing: drawing,
                 maxPixelLength: 2048
             )

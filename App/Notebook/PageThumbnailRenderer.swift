@@ -20,9 +20,9 @@ nonisolated enum PageThumbnailRenderer {
         }
         guard !drawing.strokes.isEmpty else { return paper }
 
-        // Ink adapts to the current appearance; paper is always light.
+        // PencilKit draws ink in colours that stand out from paper of the current appearance.
         var ink: UIImage?
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+        UITraitCollection(userInterfaceStyle: background.paperAppearance.interfaceStyle).performAsCurrent {
             ink = drawing.image(from: region, scale: scale)
         }
         let canvas = CGRect(x: 0, y: 0, width: paper.width, height: paper.height)

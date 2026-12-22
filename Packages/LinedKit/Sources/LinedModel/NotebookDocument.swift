@@ -2,7 +2,7 @@ import Foundation
 
 public enum NotebookDocumentError: Error, Equatable, Sendable {
     case pageNotFound
-    case cannotRemoveLastPage
+    case cannotRemoveAllPages
 }
 
 /// The ordered pages of a notebook. A document always has at least one page.
@@ -62,10 +62,11 @@ public struct NotebookDocument: Equatable, Sendable {
         pages = remaining
     }
 
-    @discardableResult
-    public mutating func removePage(_ pageID: Page.ID) throws(NotebookDocumentError) -> Page {
-        guard let index = index(of: pageID) else { throw .pageNotFound }
-        guard pages.count > 1 else { throw .cannotRemoveLastPage }
-        return pages.remove(at: index)
+    /// Removes all of the pages or, when it throws, none of them.
+    public mutating func removePages(_ pageIDs: Set<Page.ID>) throws(NotebookDocumentError) {
+        let remaining = pages.filter { !pageIDs.contains($0.id) }
+        guard pages.count - remaining.count == pageIDs.count else { throw .pageNotFound }
+        guard !remaining.isEmpty else { throw .cannotRemoveAllPages }
+        pages = remaining
     }
 }

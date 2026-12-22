@@ -9,7 +9,7 @@ UIKit lives in a local Swift package, `Packages/LinedKit`, and is tested on the 
 | --- | --- | --- |
 | `LinedModel` | The library tree, notebooks, pages, the drawing tools and their invariants. Pure values. | Foundation |
 | `LinedStorage` | Reads and writes the library and notebook packages on disk. | `LinedModel` |
-| `LinedRendering` | Draws page backgrounds, paper and PDF, into bitmaps. | `LinedModel`, CoreGraphics |
+| `LinedRendering` | Draws page backgrounds, light or dark paper and PDF, into bitmaps and exported PDFs. | `LinedModel`, CoreGraphics |
 | `LinedLayout` | Geometry of the canvas: page stack, render planning, tool bar docking. | CoreGraphics |
 | `LinedInk` | Which page a stroke belongs to, which pages changed, the undo history, and which shape a drawn line stands for or how it looks smoothed. | `LinedLayout` |
 | App target | Interface, PencilKit, and the wiring between the modules. | all of the above |
@@ -29,6 +29,7 @@ The app target is split by feature:
 - `App/Canvas` is the UIKit bridge that scrolls, zooms and draws the pages.
 - `App/Tools` is the floating tool bar with the options of each tool.
 - `App/Covers` renders and caches the cover pictures of the library.
+- `App/Export` writes pages as a PDF.
 
 ## Document model
 
@@ -114,6 +115,41 @@ These properties of PencilKit shape the canvas:
 - PencilKit selects strokes and opens its edit menu on a tap or a long press with any tool. These
   gestures are switched on only for the lasso, so a resting hand does nothing with the other tools.
 
+## Dark paper
+
+Where the app is dark, pages of paper are dark and ink on them is lighter. This is a view only:
+strokes are stored in the colours they have on light paper, and exports use those.
+
+- `PaperAppearance` in `LinedRendering` holds the colours of light and dark paper. Every
+  `PageBackgroundRenderer` says which of the two it draws on, and whatever draws ink on top, the
+  canvas as well as thumbnails and covers, follows it. A PDF page is light in either appearance.
+- PencilKit converts the ink itself when its canvas is dark. Its conversion keeps the hue and swaps
+  light and dark, so doing it twice gives the first colour back.
+- A notebook can mix paper and PDF pages, but its one canvas draws all ink in one appearance. On a
+  dark canvas, the strokes of PDF pages are therefore held in the converted colour, which PencilKit
+  turns into the stroke's own. `PagedCanvasView` converts them as ink arrives from the notebook and
+  back as it reports ink, so nothing outside the canvas knows about it. A stroke that is drawn or
+  moved from one kind of page to the other is converted when it settles, and the pen takes the
+  colour for the page under it before a stroke begins.
+- A notebook without paper keeps a light canvas and converts nothing.
+- The system switches the appearance back and forth to picture an app in the background; the canvas
+  waits until the app returns.
+
+## Export and copied pages
+
+`PDFExport` writes pages in their own sizes. Paper and PDF pages are drawn by the renderers of the
+canvas, and the pen's lines as Bézier curves that follow PencilKit's splines exactly, so everything
+stays a vector. Ink of other kinds, which can only be pasted from other apps, goes in as a picture.
+Pages are read one by one, so the length of a notebook does not matter. An open notebook is exported
+with what was just drawn; one in the library is read from its package.
+
+Copied pages are kept in `PageClipboard` while the app runs, with copies of their PDFs, so they can
+be pasted after the original is gone. A pasted page gets new identifiers for itself and its strokes.
+Its PDF keeps its identifier, so a notebook stores the file once however often pages are pasted.
+
+Files for the share sheet and for copied pages go into folders of `TemporaryFolder`, which are
+removed at the next launch.
+
 ## Tools
 
 `ToolSettings` in the model holds the selected tool and what each tool remembers: colour and width
@@ -126,8 +162,9 @@ edge the tool bar is docked to are saved as preferences of the app, not of a not
 `FloatingToolBar` replaces the system tool picker. It floats above the canvas, unfolds the options
 of the selected tool in place and can be dragged to any edge of the screen; `DockEdge` picks the edge
 nearest to where the bar is let go. Its glass does not react to touches: glass that swells under a finger
-leaves the bar's hairline edge behind as a second line inside it. The bar mostly floats over paper, which stays light, so in dark
-mode its glass is darkened until its light icons and the colours of dark ink stand out. A double
+leaves the bar's hairline edge behind as a second line inside it. In dark mode the bar can still float over the light
+pages of a PDF, so its glass is darkened until its light icons stand out. The bar shows the pen's
+colours as they look on the page in view. A double
 tap on Apple Pencil does what the user chose in the system settings.
 
 ## Shapes

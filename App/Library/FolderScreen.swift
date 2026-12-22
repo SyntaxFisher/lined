@@ -1,4 +1,5 @@
 import LinedModel
+import LinedRendering
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -20,6 +21,10 @@ struct FolderScreen: View {
     @State private var selection: Set<LibraryEntry.ID> = []
     @State private var isDragging = false
     @State private var dropTarget: Folder.ID?
+    @State private var sharing = FileSharing()
+    @State private var exportedNotebook: Notebook.ID?
+
+    @Environment(AppEnvironment.self) private var environment
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 28, alignment: .top)]
 
@@ -53,12 +58,11 @@ struct FolderScreen: View {
                     systemImage: "book.closed",
                     description: Text("Create a notebook or import a PDF with the plus button.")
                 )
-            } else if isImporting {
-                ProgressView("Importing…")
-                    .padding(24)
-                    .background(.regularMaterial, in: .rect(cornerRadius: 16))
             }
         }
+        .progressOverlay("Importing…", isShown: isImporting)
+        .progressOverlay("Exporting…", isShown: sharing.isPreparing)
+        .sharingFailureAlert("The notebook could not be exported", for: sharing)
         .navigationTitle(title)
         .navigationBarBackButtonHidden(isSelecting)
         .toolbar {
@@ -140,10 +144,14 @@ struct FolderScreen: View {
             )
         }
         .buttonStyle(.plain)
+        .shareAnchor(sharing, isActive: exportedNotebook.map { .notebook($0) == item.id } ?? false)
         .draggable(containerItemID: item.id)
         .contextMenu {
             Button("Rename", systemImage: "pencil") { namePrompt = .rename(item, in: library) }
             Button("Move", systemImage: "folder") { moveRequest = MoveRequest(items: [item]) }
+            if case .notebook(let notebook) = item {
+                Button("Export as PDF", systemImage: "square.and.arrow.up") { export(notebook) }
+            }
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { itemsToDelete = [item] }
         }
@@ -216,6 +224,11 @@ struct FolderScreen: View {
         } set: { isPresented in
             if !isPresented { itemsToDelete = [] }
         }
+    }
+
+    private func export(_ notebook: Notebook) {
+        exportedNotebook = notebook.id
+        sharing.share { [environment] in try await environment.exportPDF(of: notebook) }
     }
 
     /// Opens a new notebook once its sheet is gone; a push while the sheet is closing can get lost.
@@ -345,7 +358,8 @@ private struct LibraryEntryCell: View {
     }
 }
 
-private struct SelectionMark: View {
+/// The mark at the corner of something that can be selected, filled while it is.
+struct SelectionMark: View {
     let isSelected: Bool
 
     var body: some View {
@@ -362,12 +376,19 @@ private struct NotebookCover: View {
     let notebook: Notebook
 
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.colorScheme) private var colorScheme
     @State private var image: CGImage?
 
+    private struct Request: Equatable {
+        let modifiedAt: Date
+        let appearance: PaperAppearance
+    }
+
     var body: some View {
-        PagePicture(image: image, aspectRatio: image.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0.71)
-            .task(id: notebook.modifiedAt) {
-                image = await environment.covers.cover(for: notebook)
+        let appearance = PaperAppearance(colorScheme)
+        PagePicture(image: image, aspectRatio: image.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0.71, paper: appearance)
+            .task(id: Request(modifiedAt: notebook.modifiedAt, appearance: appearance)) {
+                image = await environment.covers.cover(for: notebook, appearance: appearance)
             }
     }
 }

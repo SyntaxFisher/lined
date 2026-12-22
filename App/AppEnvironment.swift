@@ -8,9 +8,11 @@ import Observation
 final class AppEnvironment {
     let library: LibraryModel
     let covers: CoverStore
+    let pageClipboard = PageClipboard()
     private let packages: NotebookPackageStore
 
     convenience init() throws {
+        TemporaryFolder.removeAll()
         let caches = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         try self.init(
             location: .applicationSupport(),
@@ -34,6 +36,17 @@ final class AppEnvironment {
     func openNotebook(_ id: Notebook.ID) async throws -> NotebookSession {
         try await NotebookSession.open(id, in: packages) { [library] in
             library.markNotebookModified(id)
+        }
+    }
+
+    /// Writes a notebook that is not open to a temporary PDF.
+    func exportPDF(of notebook: Notebook) async throws -> URL {
+        let files = NotebookFiles(package: packages.package(for: notebook.id))
+        let document = try await files.readDocument()
+        return try await PDFExport.write(
+            document.pages, titled: notebook.title, pdfSources: await files.openPDFSources(of: document)
+        ) { pageID in
+            await files.loadDrawing(for: pageID)
         }
     }
 

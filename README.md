@@ -11,6 +11,9 @@ Lined is in early development and not available yet.
 - A4 notebooks on blank, lined, squared or dotted paper, and notebooks made from imported PDFs.
 - PDFs shared from other apps through the share sheet, as a new notebook or added to the open one.
 - Pages added after the current one or at the end of the page overview, on any paper or from a PDF, and rearranged by dragging them in the overview.
+- Several pages selected in the overview at once, to copy them into the same or another notebook, delete them or export them.
+- Export as PDF: a whole notebook from the library, the open page or all pages from the notebook's title, or the pages selected in the overview.
+- Dark paper in dark mode, with black ink shown in white. Only the view changes; the notebook and its exports keep their colours, and PDF pages stay as they are.
 - Handwriting with Apple Pencil on every page, sharp at any zoom, saved as you write.
 - A fineliner pen, an eraser and a lasso in a tool bar that docks to any edge of the screen.
 - Shapes: draw a line, circle, ellipse, triangle, rectangle or other polygon and hold the pen at the end, and it becomes the clean shape. A line that is no shape, like a curve or a loop, is smoothed where it lies. Keep the pen down to resize and turn a shape, or tap it later with a finger to move it or drag its handles. Line ends cling lightly to shapes that are already there and to the horizontal and vertical, so shapes drawn in several strokes join cleanly.

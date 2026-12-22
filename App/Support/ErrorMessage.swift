@@ -21,6 +21,8 @@ nonisolated enum ErrorMessage {
             "This item no longer exists."
         case StorageError.unsupportedFormatVersion:
             "This was saved by a newer version of Lined. Update the app to open it."
+        case PDFExportError.cannotWrite:
+            "The PDF can't be written. Check that there is free space on your iPad."
         case StorageError.corruptFile:
             "The file is damaged and can't be read."
         default:

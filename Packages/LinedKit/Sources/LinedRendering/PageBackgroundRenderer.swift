@@ -6,6 +6,8 @@ import LinedModel
 /// The context's coordinate space is the page in points with the origin at the top-left corner and y pointing down,
 /// already scaled and clipped by the caller. Implementations must be safe to call from several threads at once.
 public protocol PageBackgroundRenderer: Sendable {
+    /// The sheet that the background is drawn on, and that ink on the page must stand out from.
+    var paperAppearance: PaperAppearance { get }
     func draw(in context: CGContext, pageSize: CGSize)
 }
 
@@ -15,16 +17,18 @@ extension PageSize {
 
 public struct PaperBackgroundRenderer: PageBackgroundRenderer {
     public let template: PaperTemplate
+    public let paperAppearance: PaperAppearance
 
-    public init(template: PaperTemplate) {
+    public init(template: PaperTemplate, appearance: PaperAppearance = .light) {
         self.template = template
+        paperAppearance = appearance
     }
 
     public func draw(in context: CGContext, pageSize: CGSize) {
         context.saveGState()
         defer { context.restoreGState() }
-        context.setStrokeColor(Ruling.color)
-        context.setFillColor(Ruling.color)
+        context.setStrokeColor(paperAppearance.rulingColor)
+        context.setFillColor(paperAppearance.rulingColor)
         context.setLineWidth(Ruling.lineWidth)
 
         switch template {
@@ -62,7 +66,6 @@ public struct PaperBackgroundRenderer: PageBackgroundRenderer {
 
 /// Ruling geometry in points. The grid uses the common 5 mm pitch.
 enum Ruling {
-    static let color = CGColor(srgbRed: 0.70, green: 0.76, blue: 0.84, alpha: 1)
     static let lineWidth: CGFloat = 0.5
     static let lineSpacing: CGFloat = 24
     static let gridSpacing: CGFloat = 5 * 72 / 25.4
@@ -79,10 +82,15 @@ enum Ruling {
 extension Page {
     /// The renderer for this page's background. A PDF page whose source is unavailable falls back
     /// to blank paper, so the page stays usable.
-    public func backgroundRenderer(pdfSource: (PDFSource.ID) -> PDFDocumentSource?) -> any PageBackgroundRenderer {
+    ///
+    /// - Parameter appearance: How paper looks. PDF pages are light in either appearance.
+    public func backgroundRenderer(
+        appearance: PaperAppearance = .light,
+        pdfSource: (PDFSource.ID) -> PDFDocumentSource?
+    ) -> any PageBackgroundRenderer {
         switch background {
         case .paper(let template):
-            PaperBackgroundRenderer(template: template)
+            PaperBackgroundRenderer(template: template, appearance: appearance)
         case .pdf(let source, let pageIndex):
             pdfSource(source)?.renderer(forPageAt: pageIndex) ?? PaperBackgroundRenderer(template: .blank)
         }

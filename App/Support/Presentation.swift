@@ -1,4 +1,5 @@
 import LinedModel
+import LinedRendering
 import SwiftUI
 
 extension Binding where Value == String? {
@@ -42,17 +43,25 @@ extension LibrarySortOrder {
     }
 }
 
-/// A page or cover picture on white paper, with the soft edge and shadow of a sheet.
+extension PaperAppearance {
+    init(_ colorScheme: ColorScheme) {
+        self = colorScheme == .dark ? .dark : .light
+    }
+}
+
+/// A page or cover picture on its paper, with the soft edge and shadow of a sheet.
 struct PagePicture: View {
     static let cornerRadius: CGFloat = 5
 
     let image: CGImage?
     /// Width divided by height.
     let aspectRatio: CGFloat
+    /// The paper that shows until there is a picture.
+    let paper: PaperAppearance
 
     var body: some View {
         ZStack {
-            Color.white
+            Color(cgColor: paper.paperColor)
             if let image {
                 Image(decorative: image, scale: 1)
                     .resizable()
@@ -63,7 +72,7 @@ struct PagePicture: View {
         .clipShape(.rect(cornerRadius: Self.cornerRadius))
         .overlay {
             RoundedRectangle(cornerRadius: Self.cornerRadius)
-                .strokeBorder(.black.opacity(0.12), lineWidth: 0.5)
+                .strokeBorder(paper == .dark ? .white.opacity(0.16) : .black.opacity(0.12), lineWidth: 0.5)
         }
         .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
     }
