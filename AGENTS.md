@@ -1,21 +1,22 @@
 # Agent instructions
 
 - Lined is a native iPadOS note-taking app with AI integrated into Apple Pencil interaction. The README describes the product for users; keep implementation and release details in `docs/`.
-- The AI runs on each user's own ChatGPT plan through Sign in with ChatGPT. Never ship shared API keys or other credentials in the app or the repository.
+- The AI runs through the backend in `backend/`, which holds the API key and limits what each account may spend. Never ship API keys or other credentials in the app or the repository.
 - Use conventional commits.
 
 ## Commands
 
 - `make test` runs the unit tests of the `LinedKit` package and of the scripts on the Mac.
 - `make test-app` runs the app's tests with PencilKit and UIKit in the simulator.
+- `make test-backend` runs the tests of the backend and checks its types.
 - `make build` generates `Lined.xcodeproj` from `project.yml` with XcodeGen and builds for the iPad simulator.
 - `make run` builds, installs and launches the app in the simulator. `SIMULATOR` selects it by name or identifier.
 - The project file is generated and ignored by Git. Run `make project` after adding, moving or removing files.
 
 ## Architecture
 
-- Read `docs/architecture.md` before changing the structure and `docs/storage.md` before changing anything that is saved.
-- `Packages/LinedKit` holds the model, storage, rendering, canvas geometry and ink bookkeeping without UIKit, SwiftUI or PencilKit. Logic that fits there goes there, with tests.
+- Read `docs/architecture.md` before changing the structure, `docs/backend.md` before changing the backend and `docs/storage.md` before changing anything that is saved.
+- `Packages/LinedKit` holds the model, storage, rendering, canvas geometry, ink bookkeeping and the client of the backend without UIKit, SwiftUI or PencilKit. Logic that fits there goes there, with tests.
 - The app target is SwiftUI. UIKit and PencilKit stay in `App/Canvas` and the notebook types that hold drawings.
 - `LibraryModel` is the only place that changes the library, `NotebookSession` the only place that changes an open notebook.
 - Page content is stored per page and keyed by page identifier, in page points with the origin at the top left. New kinds of content become new files in the notebook package.

@@ -53,6 +53,8 @@ final class PagedCanvasView: UIView {
     var onToolBegin: (() -> Void)?
     /// Called when a stroke of the eraser ends.
     var onEraseEnd: (() -> Void)?
+    /// Called when a passage was circled to have it explained.
+    var onCircle: ((CircledPassage) -> Void)?
     /// Called with what the user set a double tap on Apple Pencil to do.
     var onPencilShortcut: ((PencilShortcut) -> Void)?
 
@@ -63,6 +65,9 @@ final class PagedCanvasView: UIView {
             // A selection that the lasso leaves behind is put down when the tool changes.
             if oldValue.tool == .lasso, tools.tool != .lasso {
                 reportedInk = nil
+            }
+            if oldValue.tool != tools.tool {
+                circle.clear()
             }
             DiagnosticsLog.shared?.record("tools", tools)
         }
@@ -109,6 +114,8 @@ final class PagedCanvasView: UIView {
     /// Holds the page backgrounds beneath the ink, laid out in document points.
     private let pagesView = UIView()
     private let desk = DeskView()
+    /// Shows the line around a passage for the AI, laid out in document points like the pages.
+    private let circle = CircleView()
     private let eraserIndicator = EraserIndicator()
     private let shapeHandles = ShapeHandlesView()
     private let renderPool = BackgroundRenderPool()
@@ -164,15 +171,17 @@ final class PagedCanvasView: UIView {
         canvas.onTouch = { [weak self] point in self?.prepareTool(for: point) }
         addSubview(canvas)
 
-        for view in [pagesView, desk] {
+        for view in [pagesView, desk, circle] {
             view.layer.anchorPoint = .zero
             view.isUserInteractionEnabled = false
         }
         canvas.insertSubview(pagesView, at: 0)
+        canvas.addSubview(circle)
         canvas.addSubview(desk)
         canvas.addInteraction(UIPencilInteraction(delegate: self))
         canvas.addGestureRecognizer(undoTap)
         canvas.addGestureRecognizer(eraserGesture)
+        canvas.addGestureRecognizer(circleGesture)
         canvas.addGestureRecognizer(penHold)
         canvas.addGestureRecognizer(shapeTap)
         addSubview(eraserIndicator)
@@ -353,6 +362,7 @@ final class PagedCanvasView: UIView {
         )
         pagesView.bounds = CGRect(origin: .zero, size: layout.contentSize)
         desk.bounds = pagesView.bounds
+        circle.bounds = pagesView.bounds
         applyZoomToPages()
         updateContentInset()
     }
@@ -367,7 +377,7 @@ final class PagedCanvasView: UIView {
     private func applyZoomToPages() {
         let scale = CGAffineTransform(scaleX: canvas.zoomScale, y: canvas.zoomScale)
         let springBack = zoomAnimation
-        for view in [pagesView, desk] {
+        for view in [pagesView, desk, circle] {
             view.layer.position = .zero
             view.transform = scale
             if let springBack, view.layer.animation(forKey: "transform") == nil {
@@ -379,7 +389,7 @@ final class PagedCanvasView: UIView {
     /// The animation with which the canvas brings the content it magnifies to its zoom, while it runs.
     private var zoomAnimation: CAAnimation? {
         canvas.subviews.lazy
-            .filter { $0 !== self.pagesView && $0 !== self.desk }
+            .filter { $0 !== self.pagesView && $0 !== self.desk && $0 !== self.circle }
             .compactMap { $0.layer.animation(forKey: "transform") }
             .first
     }
@@ -784,7 +794,7 @@ final class PagedCanvasView: UIView {
         canvas.drawingPolicy = .pencilOnly
         let writing = [UITouch.TouchType.pencil]
         #endif
-        for gesture in [eraserGesture, penHold] {
+        for gesture in [eraserGesture, circleGesture, penHold] {
             gesture.allowedTouchTypes = writing.map { NSNumber(value: $0.rawValue) }
         }
         shapeTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -793,8 +803,9 @@ final class PagedCanvasView: UIView {
     private func applyTool() {
         setPencilKitTool()
         let isErasing = tools.tool == .eraser
-        canvas.drawingGestureRecognizer.isEnabled = !isErasing
+        canvas.drawingGestureRecognizer.isEnabled = tools.tool.isPencilKitTool
         eraserGesture.isEnabled = isErasing
+        circleGesture.isEnabled = tools.tool == .explain
         penHold.isEnabled = tools.tool == .pen
         shapeTap.isEnabled = tools.tool == .pen
         deselectShape()
@@ -1109,7 +1120,7 @@ final class PagedCanvasView: UIView {
                 break
             }
         default:
-            canvas.drawingGestureRecognizer.isEnabled = tools.tool != .eraser
+            canvas.drawingGestureRecognizer.isEnabled = tools.tool.isPencilKitTool
             guard shapeDrag != nil else { return }
             shapeDrag = nil
             shapeSnap = nil
@@ -1206,6 +1217,55 @@ final class PagedCanvasView: UIView {
         guard inkEraser?.erase(from: start, to: end, radius: radius) == true, let strokes = inkEraser?.strokes else { return }
         reportedInk = nil
         canvas.drawing = PKDrawing(strokes: strokes)
+    }
+
+    // MARK: Circling
+
+    /// The width of the line around a passage, in screen points.
+    private static let circleWidth: CGFloat = 3
+
+    private lazy var circleGesture: SingleTouchGestureRecognizer = {
+        let gesture = SingleTouchGestureRecognizer(target: self, action: #selector(followCircle(_:)))
+        gesture.delegate = self
+        return gesture
+    }()
+
+    @objc private func followCircle(_ gesture: SingleTouchGestureRecognizer) {
+        let location = gesture.location(in: pagesView)
+        switch gesture.state {
+        case .began:
+            onToolBegin?()
+            circle.begin(at: location, width: Self.circleWidth / canvas.zoomScale)
+        case .changed:
+            circle.extend(to: location)
+        case .ended:
+            finishCircle(circle.points)
+        default:
+            circle.clear()
+        }
+    }
+
+    /// Reports the passage that a line in document points goes around. The line stays until `clearCircle()`.
+    func finishCircle(_ line: [CGPoint]) {
+        let heights = line.map(\.y)
+        guard let top = heights.min(), let bottom = heights.max(),
+              let index = layout.pageIndex(nearestTo: (top + bottom) / 2)
+        else { return }
+        let toDocument = layout.transform(ofPageAt: index)
+        let toPage = toDocument.inverted()
+        guard let region = CircledRegion.bounds(of: line.map { $0.applying(toPage) }, pageSize: pages[index].size.cgSize) else {
+            circle.clear()
+            return
+        }
+        let place = pagesView.convert(region.applying(toDocument), to: self)
+        onCircle?(CircledPassage(pageID: pages[index].id, region: region, place: place))
+    }
+
+    /// Takes the line away once its passage has been explained.
+    func clearCircle() {
+        if ![.began, .changed].contains(circleGesture.state) {
+            circle.clear()
+        }
     }
 
     // MARK: Scribbling
@@ -1532,13 +1592,13 @@ extension PagedCanvasView: UIGestureRecognizerDelegate {
         return true
     }
 
-    /// The eraser lets the canvas scroll and zoom, so that a second finger can take over from it.
+    /// The eraser and the circle let the canvas scroll and zoom, so that a second finger can take over from them.
     /// The tap on a shape is recognised beside the pen's own stroke.
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool {
         gestureRecognizer === shapeTap
-            || gestureRecognizer === eraserGesture && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
+            || (gestureRecognizer === eraserGesture || gestureRecognizer === circleGesture) && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
     }
 }

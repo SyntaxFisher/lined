@@ -1,8 +1,10 @@
-/// A tool for working on the ink of a page.
+/// A tool for working on a page.
 public enum DrawingTool: String, Codable, CaseIterable, Sendable {
     case pen
     case eraser
     case lasso
+    /// Circles a passage that the AI explains. It leaves no ink.
+    case explain
 }
 
 /// A colour of ink. It is stored as it looks on light paper; where paper is dark, only the view of it changes.

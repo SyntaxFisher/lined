@@ -277,6 +277,19 @@ final class NotebookSession: NotebookHistory {
         if canRedo != history.canRedo { canRedo = history.canRedo }
     }
 
+    // MARK: Explaining
+
+    /// Pictures of a circled passage with everything that was drawn so far, for the AI.
+    func pictures(of passage: CircledPassage) async -> PassagePictures? {
+        canvas?.reportPendingInk()
+        guard let index = document.index(of: passage.pageID) else { return nil }
+        let page = pages[index]
+        return await PassagePictures.make(
+            of: passage.region, pageSize: page.size.cgSize,
+            background: backgroundRenderer(for: page, appearance: .light), drawing: await ink.drawing(for: page.id)
+        )
+    }
+
     // MARK: Diagnostics
 
     /// What the canvas shows, with all that was drawn reported first.

@@ -58,5 +58,5 @@ final class ToolBarModel {
 }
 
 extension DrawingTool {
-    var hasOptions: Bool { self != .lasso }
+    var hasOptions: Bool { self == .pen || self == .eraser }
 }

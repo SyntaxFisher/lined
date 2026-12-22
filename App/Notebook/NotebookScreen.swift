@@ -41,12 +41,14 @@ struct NotebookScreen: View {
 private struct NotebookEditor: View {
     @Bindable var session: NotebookSession
 
+    @Environment(AppEnvironment.self) private var environment
     @Environment(LibraryModel.self) private var library
     @Environment(LibraryNavigator.self) private var navigator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @State private var isShowingPages = false
     @State private var toolBar = ToolBarModel()
+    @State private var circled: CircledPassage?
 
     var body: some View {
         canvas
@@ -106,6 +108,12 @@ private struct NotebookEditor: View {
                     Task { await session.save() }
                 }
             }
+            .onChange(of: circled) { _, passage in
+                // Who has read an explanation goes on writing.
+                if passage == nil, toolBar.settings.tool == .explain {
+                    toolBar.settings.selectPreviousTool()
+                }
+            }
             .onDisappear {
                 Task { await session.save() }
             }
@@ -115,6 +123,7 @@ private struct NotebookEditor: View {
         NotebookCanvas(
             session: session,
             tools: toolBar.settings,
+            showsCircle: circled != nil,
             onToolBegin: {
                 // Writing takes the options out of the way.
                 if toolBar.isShowingOptions {
@@ -122,8 +131,13 @@ private struct NotebookEditor: View {
                 }
             },
             onEraseEnd: { toolBar.settings.finishErasing() },
+            onCircle: { circled = $0 },
             onPencilShortcut: toolBar.perform
         )
+        .popover(item: $circled, attachmentAnchor: .rect(.rect(circled?.place ?? .zero)), arrowEdge: .top) { passage in
+            ExplanationCard(passage: passage, session: session)
+                .environment(environment.assistant)
+        }
         // The canvas keeps its size when a keyboard comes up: PencilKit drops a lasso selection
         // whenever its view is resized.
         .ignoresSafeArea(.all, edges: [.horizontal, .bottom])

@@ -175,12 +175,17 @@ extension ToolSettings {
                 color: color ?? penColor.uiColor,
                 width: PKInkingTool.InkType.monoline.validWidthRange.clamping(penLineWidth * documentScale)
             )
-        case .eraser:
+        case .eraser, .explain:
             nil
         case .lasso:
             PKLassoTool()
         }
     }
+}
+
+extension DrawingTool {
+    /// Whether PencilKit handles the tool. The canvas handles the others itself.
+    var isPencilKitTool: Bool { self == .pen || self == .lasso }
 }
 
 extension InkColor {

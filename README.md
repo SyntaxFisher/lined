@@ -19,16 +19,22 @@ Lined is in early development and not available yet.
 - Shapes: draw a line, circle, ellipse, triangle, rectangle or other polygon and hold the pen at the end, and it becomes the clean shape. A line that is no shape, like a curve or a loop, is smoothed where it lies. Keep the pen down to resize and turn a shape, or tap it later with a finger to move it or drag its handles. Line ends cling lightly to shapes that are already there and to the horizontal and vertical, so shapes drawn in several strokes join cleanly.
 - Scribble to erase: scribble back and forth over writing with the pen to take it away. Undo brings the writing back with the scribble on it, and undo again removes the scribble.
 
+- Circle to explain: choose the sparkles tool, circle anything on the page, and a card beside it explains it. This is in testing and needs an access link to a [Lined backend](docs/backend.md).
+
 ## Planned features
 
 - Handwritten notes, PDFs, pages and tabs, built for Apple Pencil.
-- Pencil gestures for the AI, such as circling a passage to have it explained.
+- Pencil gestures for the AI without choosing a tool first, such as drawing a question mark beside a passage.
 - An AI that knows what you are learning, opens the documents and pages where you should continue, and answers questions with a quick shortcut or by voice.
 
 ## Requirements
 
 - An iPad with Apple Pencil.
-- A ChatGPT plan. Lined uses Sign in with ChatGPT, so the AI runs on your own subscription and there is no separate AI fee.
+- For the AI, access to a Lined backend. Everything else works without it and offline.
+
+## Privacy
+
+Your notebooks stay on your iPad. Only when you ask the AI, a picture of what you circled and of its page goes through the backend, which stores neither, to Claude by Anthropic, which may keep them for up to 30 days.
 
 ## Development
 

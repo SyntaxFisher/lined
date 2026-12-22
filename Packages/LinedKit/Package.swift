@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "LinedRendering", targets: ["LinedRendering"]),
         .library(name: "LinedLayout", targets: ["LinedLayout"]),
         .library(name: "LinedInk", targets: ["LinedInk"]),
+        .library(name: "LinedAssistant", targets: ["LinedAssistant"]),
     ],
     targets: [
         .target(name: "LinedModel"),
@@ -17,11 +18,13 @@ let package = Package(
         .target(name: "LinedRendering", dependencies: ["LinedModel"]),
         .target(name: "LinedLayout"),
         .target(name: "LinedInk", dependencies: ["LinedLayout"]),
+        .target(name: "LinedAssistant"),
         .testTarget(name: "LinedModelTests", dependencies: ["LinedModel"]),
         .testTarget(name: "LinedStorageTests", dependencies: ["LinedStorage"]),
         .testTarget(name: "LinedRenderingTests", dependencies: ["LinedRendering"]),
         .testTarget(name: "LinedLayoutTests", dependencies: ["LinedLayout"]),
         .testTarget(name: "LinedInkTests", dependencies: ["LinedInk"]),
+        .testTarget(name: "LinedAssistantTests", dependencies: ["LinedAssistant"]),
     ],
     swiftLanguageModes: [.v6]
 )

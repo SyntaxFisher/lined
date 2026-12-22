@@ -3,18 +3,22 @@ import LinedRendering
 import PencilKit
 import UIKit
 
-/// Renders a small picture of a page: its background with the ink on top.
+/// Renders a picture of a page or a part of it: its background with the ink on top.
 nonisolated enum PageThumbnailRenderer {
-    /// - Parameter maxPixelLength: The length of the image's longer side in pixels.
+    /// - Parameters:
+    ///   - part: The part of the page to show, in page points, or `nil` for all of it.
+    ///   - maxPixelLength: The length of the image's longer side in pixels.
     @concurrent
     static func image(
+        of part: CGRect? = nil,
         pageSize: CGSize,
         background: any PageBackgroundRenderer,
         drawing: PKDrawing,
         maxPixelLength: CGFloat
     ) async -> CGImage? {
-        let scale = maxPixelLength / max(pageSize.width, pageSize.height)
-        let region = PixelGrid.snapOutward(CGRect(origin: .zero, size: pageSize), pixelsPerPoint: scale)
+        let part = part ?? CGRect(origin: .zero, size: pageSize)
+        let scale = maxPixelLength / max(part.width, part.height)
+        let region = PixelGrid.snapOutward(part, pixelsPerPoint: scale)
         guard let paper = PageRasterizer.image(of: background, pageSize: pageSize, region: region, scale: scale) else {
             return nil
         }

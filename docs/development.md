@@ -11,6 +11,7 @@
 make            # list the commands
 make test       # unit tests of the LinedKit package and the scripts, on the Mac
 make test-app   # tests of the app with PencilKit and UIKit, in the simulator
+make test-backend # tests of the backend, with Node
 make build      # generate the project and build for the simulator
 make run        # build, install and launch in the simulator
 ```
@@ -38,13 +39,15 @@ App/                 the app target: SwiftUI interface and the UIKit canvas
 AppTests/            tests of the app target, run in the simulator
 Packages/LinedKit/   model, storage, rendering, layout and ink bookkeeping, with tests
 Config/              build settings
+backend/             the server between the app and the AI, with tests
 scripts/             release tooling, with tests
 docs/                developer documentation
 project.yml          project definition for XcodeGen
 ```
 
 [architecture.md](architecture.md) explains the modules and the canvas, [storage.md](storage.md)
-the format on disk and [testflight.md](testflight.md) how test builds reach an iPad.
+the format on disk, [backend.md](backend.md) the server between the app and the AI, and
+[testflight.md](testflight.md) how test builds reach an iPad.
 
 ## Tests
 

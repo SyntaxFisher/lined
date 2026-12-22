@@ -164,6 +164,7 @@ extension DrawingTool {
         case .pen: "Pen"
         case .eraser: "Eraser"
         case .lasso: "Lasso"
+        case .explain: "Circle to Explain"
         }
     }
 
@@ -172,6 +173,7 @@ extension DrawingTool {
         case .pen: "scribble.variable"
         case .eraser: "eraser"
         case .lasso: "lasso"
+        case .explain: "sparkles"
         }
     }
 }

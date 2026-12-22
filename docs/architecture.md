@@ -12,6 +12,7 @@ UIKit lives in a local Swift package, `Packages/LinedKit`, and is tested on the 
 | `LinedRendering` | Draws page backgrounds, light or dark paper and PDF, into bitmaps and exported PDFs. | `LinedModel`, CoreGraphics |
 | `LinedLayout` | Geometry of the canvas: page stack, render planning, tool bar docking. | CoreGraphics |
 | `LinedInk` | Which page a stroke belongs to, which pages changed, the undo history, and which shape a drawn line stands for or how it looks smoothed. | `LinedLayout` |
+| `LinedAssistant` | Talks to the backend that asks the AI. | Foundation |
 | App target | Interface, PencilKit, and the wiring between the modules. | all of the above |
 
 Dependencies point from the app to the package and never back. The package targets compile for
@@ -30,6 +31,7 @@ The app target is split by feature:
 - `App/Tools` is the floating tool bar with the options of each tool.
 - `App/Covers` renders and caches the cover pictures of the library.
 - `App/Export` writes pages as a PDF.
+- `App/Assistant` explains circled passages and holds the access to the backend.
 
 ## Document model
 
@@ -245,6 +247,22 @@ scribble over nothing stays as drawn.
 The canvas looks at a stroke once it has reported it as drawn, so that taking the ink away is a
 step of its own: undoing it brings the ink back with the scribble on it, and undoing again takes
 the scribble away. The strokes that go are shown a moment longer as an image fading out.
+
+## Circle to explain
+
+The explain tool draws a line that is no ink: `CircleView` shows it in document points above the ink,
+and `CircledRegion` in `LinedLayout` turns it into a rectangle on the page it lies on, with room
+around it and never smaller than a line of writing needs. The canvas takes the touches with the same
+gesture as the eraser, so PencilKit never sees them and nothing reaches the undo history.
+
+`PassagePictures` draws the rectangle large and the whole page once more for context, always as on
+light paper, and `AssistantClient` in `LinedAssistant` sends both to the [backend](backend.md) and
+reads the explanation as it is written. `ExplanationCard` shows it in a popover at the rectangle.
+Closing the card cancels the request, takes the line away and returns to the tool used before.
+Explanations are not saved.
+
+`AssistantModel` keeps the access link in the keychain of the device. Without one, the card asks for
+it and says what is sent where.
 
 ## Undo
 

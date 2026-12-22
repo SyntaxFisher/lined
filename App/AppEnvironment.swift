@@ -9,6 +9,7 @@ final class AppEnvironment {
     let library: LibraryModel
     let covers: CoverStore
     let pageClipboard = PageClipboard()
+    let assistant = AssistantModel()
     private let packages: NotebookPackageStore
 
     convenience init() throws {

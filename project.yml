@@ -26,6 +26,8 @@ targets:
         product: LinedLayout
       - package: LinedKit
         product: LinedInk
+      - package: LinedKit
+        product: LinedAssistant
   LinedTests:
     type: bundle.unit-test
     platform: iOS
@@ -46,6 +48,8 @@ targets:
         product: LinedLayout
       - package: LinedKit
         product: LinedInk
+      - package: LinedKit
+        product: LinedAssistant
 schemes:
   Lined:
     build:

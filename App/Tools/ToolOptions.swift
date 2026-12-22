@@ -26,7 +26,7 @@ struct ToolOptions: View {
                 }
                 .toggleStyle(ToolBarToggleStyle())
                 .accessibilityLabel("Auto switch back after erasing")
-            case .lasso:
+            case .lasso, .explain:
                 EmptyView()
             }
         }

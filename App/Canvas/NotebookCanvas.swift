@@ -5,8 +5,11 @@ import SwiftUI
 struct NotebookCanvas: UIViewRepresentable {
     let session: NotebookSession
     let tools: ToolSettings
+    /// Whether the line around a passage stays, because the passage is being explained.
+    var showsCircle = false
     var onToolBegin: () -> Void = {}
     var onEraseEnd: () -> Void = {}
+    var onCircle: (CircledPassage) -> Void = { _ in }
     var onPencilShortcut: (PencilShortcut) -> Void = { _ in }
 
     func makeUIView(context: Context) -> PagedCanvasView {
@@ -20,6 +23,10 @@ struct NotebookCanvas: UIViewRepresentable {
         view.tools = tools
         view.onToolBegin = onToolBegin
         view.onEraseEnd = onEraseEnd
+        view.onCircle = onCircle
         view.onPencilShortcut = onPencilShortcut
+        if !showsCircle {
+            view.clearCircle()
+        }
     }
 }

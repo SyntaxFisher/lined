@@ -1,4 +1,5 @@
 import Foundation
+import LinedAssistant
 import LinedModel
 import LinedRendering
 import LinedStorage
@@ -25,6 +26,18 @@ nonisolated enum ErrorMessage {
             "The PDF can't be written. Check that there is free space on your iPad."
         case StorageError.corruptFile:
             "The file is damaged and can't be read."
+        case AssistantError.unauthorized:
+            "This access link doesn't work. Check that you have copied all of it."
+        case AssistantError.quotaExceeded:
+            "You have used up this month's explanations."
+        case AssistantError.busy:
+            "Other explanations are still being written. Try again in a moment."
+        case AssistantError.declined:
+            "The AI can't help with this."
+        case AssistantError.unavailable:
+            "The AI can't be reached right now."
+        case AssistantError.offline:
+            "You are offline."
         default:
             error.localizedDescription
         }
