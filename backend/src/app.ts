@@ -39,7 +39,8 @@ class RequestError extends Error {
  */
 export function createApp(services: Services): Server {
   return createServer({ requestTimeout: 60_000 }, (request, response) => {
-    handle(request, response, services).catch((error: unknown) => {
+    handle(request, response, services).catch(async (error: unknown) => {
+      await discardBody(request);
       if (error instanceof RequestError) return sendJSON(response, error.status, { error: error.code });
       services.log({ event: "failure", error: describe(error) });
       if (response.headersSent) response.end();
@@ -111,9 +112,10 @@ async function readPassage(request: IncomingMessage): Promise<Passage> {
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > maxBodyBytes) throw new RequestError(413, "too_large");
-    chunks.push(chunk);
+    if (size <= maxBodyBytes) chunks.push(chunk);
+    else if (size > 4 * maxBodyBytes) break;
   }
+  if (size > maxBodyBytes) throw new RequestError(413, "too_large");
   let body: unknown;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -125,13 +127,27 @@ async function readPassage(request: IncomingMessage): Promise<Passage> {
   return { region, page };
 }
 
+/**
+ * Takes the rest of a request that is refused. An app that is still sending would otherwise find
+ * the connection broken and never see why. What is far too large is cut off all the same.
+ */
+async function discardBody(request: IncomingMessage): Promise<void> {
+  let size = 0;
+  try {
+    for await (const chunk of request as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > 4 * maxBodyBytes) break;
+    }
+  } catch {
+    // The app has left.
+  }
+}
+
 function isJPEG(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("/9j/") && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
 function sendJSON(response: ServerResponse, status: number, body: unknown): void {
-  // What is left of a request that was refused is not read.
-  if (status >= 400) response.setHeader("connection", "close");
   response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
   response.end(JSON.stringify(body));
 }

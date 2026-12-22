@@ -83,6 +83,14 @@ test("refuses unknown tokens without asking the model", async (t) => {
   assert.equal(claude.requests.length, 0);
 });
 
+test("tells an app that is still sending why it is refused", async (t) => {
+  const { send } = await start(t, { text: ["x"] });
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await send("/v1/explanations", { method: "POST", body: "A".repeat(3 * 1024 * 1024) }, "wrong");
+    assert.equal(response.status, 401);
+  }
+});
+
 test("refuses what is not a passage", async (t) => {
   const { claude, explain, send } = await start(t, { text: ["x"] });
   for (const body of ["no json", "null", {}, { region: picture }, { region: "aGk=", page: picture }, { region: `${picture}"`, page: picture }]) {
