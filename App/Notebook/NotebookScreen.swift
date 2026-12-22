@@ -51,7 +51,7 @@ private struct NotebookEditor: View {
     var body: some View {
         canvas
             .overlay {
-                FloatingToolBar(model: toolBar, paper: session.currentPage.paperAppearance(in: PaperAppearance(colorScheme)))
+                FloatingToolBar(model: toolBar, paper: session.paperAppearance(of: session.currentPage, in: PaperAppearance(colorScheme)))
             }
             .navigationTitle(title)
             .toolbar {

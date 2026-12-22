@@ -8,7 +8,14 @@ import LinedModel
 public protocol PageBackgroundRenderer: Sendable {
     /// The sheet that the background is drawn on, and that ink on the page must stand out from.
     var paperAppearance: PaperAppearance { get }
+    /// Whether `draw` draws black on white whatever the paper, so that the finished picture has to be
+    /// given the paper's colours.
+    var drawsBlackOnWhite: Bool { get }
     func draw(in context: CGContext, pageSize: CGSize)
+}
+
+extension PageBackgroundRenderer {
+    public var drawsBlackOnWhite: Bool { false }
 }
 
 extension PageSize {
@@ -83,7 +90,7 @@ extension Page {
     /// The renderer for this page's background. A PDF page whose source is unavailable falls back
     /// to blank paper, so the page stays usable.
     ///
-    /// - Parameter appearance: How paper looks. PDF pages are light in either appearance.
+    /// - Parameter appearance: How paper looks. PDF pages with colours are light in either appearance.
     public func backgroundRenderer(
         appearance: PaperAppearance = .light,
         pdfSource: (PDFSource.ID) -> PDFDocumentSource?
@@ -92,7 +99,7 @@ extension Page {
         case .paper(let template):
             PaperBackgroundRenderer(template: template, appearance: appearance)
         case .pdf(let source, let pageIndex):
-            pdfSource(source)?.renderer(forPageAt: pageIndex) ?? PaperBackgroundRenderer(template: .blank)
+            pdfSource(source)?.renderer(forPageAt: pageIndex, appearance: appearance) ?? PaperBackgroundRenderer(template: .blank)
         }
     }
 }

@@ -294,7 +294,7 @@ final class NotebookSession: NotebookHistory {
 
     /// - Parameter appearance: How paper looks where the picture is shown.
     func thumbnail(for page: Page, appearance: PaperAppearance) async -> CGImage? {
-        let paper = page.paperAppearance(in: appearance)
+        let paper = paperAppearance(of: page, in: appearance)
         let key = "\(page.id)#\(inkRevisions[page.id, default: 0])#\(paper)" as NSString
         if let cached = thumbnails.object(forKey: key) { return cached }
         let image = await PageThumbnailRenderer.image(
@@ -311,6 +311,10 @@ final class NotebookSession: NotebookHistory {
 }
 
 extension NotebookSession: PagedCanvasDelegate {
+    func paperAppearance(of page: Page, in appearance: PaperAppearance) -> PaperAppearance {
+        page.paperAppearance(in: appearance) { pdfSources[$0] }
+    }
+
     func backgroundRenderer(for page: Page, appearance: PaperAppearance) -> any PageBackgroundRenderer {
         page.backgroundRenderer(appearance: appearance) { pdfSources[$0] }
     }

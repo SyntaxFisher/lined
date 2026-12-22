@@ -9,7 +9,8 @@ import UIKit
 protocol PagedCanvasDelegate: AnyObject {
     /// What the system's undo gestures and keyboard shortcuts act on while the canvas has the focus.
     var undoManager: NotebookUndoManager { get }
-    /// - Parameter appearance: How paper looks. A page that is not paper may look the same in either.
+    /// How a page looks where paper has the given appearance. A page with colours of its own stays light.
+    func paperAppearance(of page: Page, in appearance: PaperAppearance) -> PaperAppearance
     func backgroundRenderer(for page: Page, appearance: PaperAppearance) -> any PageBackgroundRenderer
     /// The stored ink of a page that comes near the viewport, in page points. The canvas shows it
     /// until it reports `canvasDidEndDisplayingInk(of:)`.
@@ -140,11 +141,12 @@ final class PagedCanvasView: UIView {
     private var inkSettling: Task<Void, Never>?
     private var hasErased = false
     private var observers: [any NSObjectProtocol] = []
-    /// How the paper looks and in which appearance PencilKit draws, for as long as there is any paper.
+    /// How the paper looks and in which appearance PencilKit draws, for as long as any page can be dark.
     private var paperAppearance = PaperAppearance.light
-    private var hasPaper = false
-    /// Whether the pen's colour is the one for the light pages of a PDF beside dark paper.
-    private var isToolSetForPDF = false
+    /// The pages that stay light where paper is dark.
+    private var lightPages: Set<Page.ID> = []
+    /// Whether the pen's colour is the one for light pages beside dark ones.
+    private var isToolSetForLightPage = false
     private var currentPageIndex: Int?
     private var pendingScrollTarget: Page.ID?
 
@@ -209,16 +211,16 @@ final class PagedCanvasView: UIView {
     /// Shows the desk and the paper in the app's appearance.
     ///
     /// Where the app is dark, paper is dark and PencilKit draws ink in lighter colours that stand out
-    /// from it; the strokes themselves keep their colours. Pages of a PDF stay light. The canvas draws
-    /// all its ink in one appearance, so on dark paper's canvas the ink of PDF pages is held in the
-    /// colours that PencilKit turns into its own. Without any paper the canvas stays light.
+    /// from it; the strokes themselves keep their colours. Pages of a PDF with colours stay light. The canvas draws
+    /// all its ink in one appearance, so on dark paper's canvas the ink of light pages is held in the
+    /// colours that PencilKit turns into its own. Where all pages stay light, so does the canvas.
     ///
     /// The system switches the appearance back and forth to take pictures of an app in the background.
     /// The canvas waits until the app returns.
     private func updateAppearance() {
         guard UIApplication.shared.applicationState != .background else { return }
         desk.deskColor = Self.deskColor.resolvedColor(with: traitCollection)
-        let appearance: PaperAppearance = hasPaper && traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        let appearance: PaperAppearance = lightPages.count < pages.count && traitCollection.userInterfaceStyle == .dark ? .dark : .light
         // What cannot be done under a tool is done once its ink has settled.
         guard appearance != paperAppearance, canReplaceInk else { return }
         if hasUnreportedInk {
@@ -229,8 +231,8 @@ final class PagedCanvasView: UIView {
         canvas.overrideUserInterfaceStyle = appearance.interfaceStyle
 
         let strokes = canvas.drawing.strokes
-        if strokes.contains(where: isOnPDF) {
-            let recolored = strokes.map { isOnPDF($0) ? $0.withColorForOtherAppearance : $0 }
+        if strokes.contains(where: isOnLightPage) {
+            let recolored = strokes.map { isOnLightPage($0) ? $0.withColorForOtherAppearance : $0 }
             replaceInk(with: recolored)
             let ink = DocumentInk.pageInk(in: recolored, layout: layout)
             for pageID in inkRecord.pageIDs {
@@ -245,17 +247,17 @@ final class PagedCanvasView: UIView {
         refresh()
     }
 
-    private func isPDF(pageAt index: Int) -> Bool {
-        pages[index].paperAppearance(in: .dark) == .light
+    private func staysLight(pageAt index: Int) -> Bool {
+        lightPages.contains(pages[index].id)
     }
 
-    private func isOnPDF(_ stroke: PKStroke) -> Bool {
-        DocumentInk.pageIndex(of: stroke, layout: layout).map(isPDF) ?? false
+    private func isOnLightPage(_ stroke: PKStroke) -> Bool {
+        DocumentInk.pageIndex(of: stroke, layout: layout).map(staysLight) ?? false
     }
 
     /// Whether the canvas holds the ink of a page in other colours than the notebook.
     private func convertsInk(ofPageAt index: Int) -> Bool {
-        paperAppearance == .dark && isPDF(pageAt: index)
+        paperAppearance == .dark && staysLight(pageAt: index)
     }
 
     /// Turns the ink of a page from the colours of the notebook into those of the canvas or back.
@@ -263,7 +265,7 @@ final class PagedCanvasView: UIView {
         convertsInk(ofPageAt: index) ? strokes.map(\.withColorForOtherAppearance) : strokes
     }
 
-    /// Gives strokes that came from paper onto a PDF page, or the other way round, the colours of the
+    /// Gives strokes that came from dark paper onto a light page, or the other way round, the colours of the
     /// page they are on now. The pen's colours tell which page a stroke was drawn on.
     ///
     /// - Returns: The strokes, or `nil` when all of them have the right colours.
@@ -271,7 +273,7 @@ final class PagedCanvasView: UIView {
         guard paperAppearance == .dark else { return nil }
         var isChanged = false
         let colored = strokes.map { stroke in
-            guard let isConverted = stroke.ink.isConvertedPenColor, isConverted != isOnPDF(stroke) else { return stroke }
+            guard let isConverted = stroke.ink.isConvertedPenColor, isConverted != isOnLightPage(stroke) else { return stroke }
             isChanged = true
             return stroke.withColorForOtherAppearance
         }
@@ -282,9 +284,9 @@ final class PagedCanvasView: UIView {
     private func prepareTool(for point: CGPoint) {
         guard paperAppearance == .dark, !isToolInUse, tools.tool == .pen,
               let index = layout.pageIndex(nearestTo: canvas.convert(point, to: pagesView).y),
-              isPDF(pageAt: index) != isToolSetForPDF
+              staysLight(pageAt: index) != isToolSetForLightPage
         else { return }
-        isToolSetForPDF.toggle()
+        isToolSetForLightPage.toggle()
         setPencilKitTool()
     }
 
@@ -804,7 +806,7 @@ final class PagedCanvasView: UIView {
     }
 
     private func setPencilKitTool() {
-        let color = paperAppearance == .dark && isToolSetForPDF ? tools.penColor.uiColor.forOtherAppearance : nil
+        let color = paperAppearance == .dark && isToolSetForLightPage ? tools.penColor.uiColor.forOtherAppearance : nil
         if let tool = tools.pencilKitTool(documentScale: Self.documentScale, color: color) {
             canvas.tool = tool
         }
@@ -1332,7 +1334,7 @@ extension PagedCanvasView: PagedCanvasControlling {
         pages = newPages
         pageIDs = newPages.map(\.id)
         indexByPageID = Dictionary(uniqueKeysWithValues: zip(pageIDs, pageIDs.indices))
-        hasPaper = pages.indices.contains { !isPDF(pageAt: $0) }
+        lightPages = Set(pages.filter { delegate?.paperAppearance(of: $0, in: .dark) != .dark }.map(\.id))
         layout = PageStackLayout(pageSizes: newPages.map(\.size.cgSize), scale: Self.documentScale)
         currentPageIndex = nil
         for pageID in pageViews.keys.filter({ indexByPageID[$0] == nil }) {

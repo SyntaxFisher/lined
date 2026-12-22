@@ -262,7 +262,7 @@ private struct PageThumbnailCell: View {
     var body: some View {
         let appearance = PaperAppearance(colorScheme)
         VStack(spacing: 8) {
-            PagePicture(image: thumbnail, aspectRatio: page.size.width / page.size.height, paper: page.paperAppearance(in: appearance))
+            PagePicture(image: thumbnail, aspectRatio: page.size.width / page.size.height, paper: session.paperAppearance(of: page, in: appearance))
                 .overlay {
                     if isCurrent {
                         RoundedRectangle(cornerRadius: PagePicture.cornerRadius)

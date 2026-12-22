@@ -79,6 +79,10 @@ final class CanvasHarness: PagedCanvasDelegate {
         window.isHidden = true
     }
 
+    func paperAppearance(of page: Page, in appearance: PaperAppearance) -> PaperAppearance {
+        page.paperAppearance(in: appearance) { _ in nil }
+    }
+
     func backgroundRenderer(for page: Page, appearance: PaperAppearance) -> any PageBackgroundRenderer {
         page.backgroundRenderer(appearance: appearance) { _ in nil }
     }

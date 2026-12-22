@@ -134,7 +134,8 @@ struct PDFRenderingTests {
         // A PDF page keeps its colours, and stays light without its PDF as well.
         #expect(pdfPage.backgroundRenderer(appearance: .dark) { _ in source }.paperAppearance == .light)
         #expect(pdfPage.backgroundRenderer(appearance: .dark) { _ in nil }.paperAppearance == .light)
-        #expect(pdfPage.paperAppearance(in: .dark) == .light && paperPage.paperAppearance(in: .dark) == .dark)
+        #expect(pdfPage.paperAppearance(in: .dark) { _ in source } == .light)
+        #expect(paperPage.paperAppearance(in: .dark) { _ in nil } == .dark)
         #expect(pdfPage.backgroundRenderer { $0 == sourceID ? source : nil } is PDFPageBackgroundRenderer)
         #expect((pdfPage.backgroundRenderer { _ in nil } as? PaperBackgroundRenderer)?.template == .blank)
     }

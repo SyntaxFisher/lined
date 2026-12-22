@@ -135,6 +135,9 @@ struct NotebookPackageTests {
         let package = try store.createPackage(for: Notebook.ID(), document: document, pdfSources: [source: original])
         try package.writeDrawing(Data([1]), for: pdfPage.id)
         try package.writeDrawing(Data([2]), for: paperPage.id)
+        #expect(package.readIsBlackAndWhite(source) == nil)
+        try package.writeIsBlackAndWhite(true, for: source)
+        #expect(package.readIsBlackAndWhite(source) == true)
 
         try document.removePages([pdfPage.id])
         try package.writeDocument(document)
@@ -143,6 +146,7 @@ struct NotebookPackageTests {
         #expect(try package.readDrawing(for: pdfPage.id) == nil)
         #expect(try package.readDrawing(for: paperPage.id) == Data([2]))
         #expect(!FileManager.default.itemExists(at: package.pdfSourceURL(source)))
+        #expect(package.readIsBlackAndWhite(source) == nil)
     }
 
     @Test func refusesANotebookWrittenByANewerVersion() throws {

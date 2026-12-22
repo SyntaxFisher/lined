@@ -122,16 +122,22 @@ strokes are stored in the colours they have on light paper, and exports use thos
 
 - `PaperAppearance` in `LinedRendering` holds the colours of light and dark paper. Every
   `PageBackgroundRenderer` says which of the two it draws on, and whatever draws ink on top, the
-  canvas as well as thumbnails and covers, follows it. A PDF page is light in either appearance.
+  canvas as well as thumbnails and covers, follows it. A page of a PDF with colours is
+  light in either appearance.
+- A PDF that is black and white throughout is dark like paper: `PageRasterizer` exchanges light and
+  dark in the finished picture. `PDFDocumentSource.looksBlackAndWhite()` looks at a small picture of
+  every page. One page with colour, or one that is dark or a photo, keeps the whole PDF light, so
+  that a document does not change from page to page. It is asked when a PDF is opened for the first
+  time, and the answer is stored beside the PDF.
 - PencilKit converts the ink itself when its canvas is dark. Its conversion keeps the hue and swaps
   light and dark, so doing it twice gives the first colour back.
-- A notebook can mix paper and PDF pages, but its one canvas draws all ink in one appearance. On a
-  dark canvas, the strokes of PDF pages are therefore held in the converted colour, which PencilKit
+- A notebook can mix dark and light pages, but its one canvas draws all ink in one appearance. On a
+  dark canvas, the strokes of light pages are therefore held in the converted colour, which PencilKit
   turns into the stroke's own. `PagedCanvasView` converts them as ink arrives from the notebook and
   back as it reports ink, so nothing outside the canvas knows about it. A stroke that is drawn or
   moved from one kind of page to the other is converted when it settles, and the pen takes the
   colour for the page under it before a stroke begins.
-- A notebook without paper keeps a light canvas and converts nothing.
+- A notebook whose pages all stay light keeps a light canvas and converts nothing.
 - The system switches the appearance back and forth to picture an app in the background; the canvas
   waits until the app returns.
 

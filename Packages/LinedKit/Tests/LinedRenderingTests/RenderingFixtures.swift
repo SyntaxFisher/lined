@@ -56,6 +56,20 @@ final class PDFFixture {
         directory.appending(path: name, directoryHint: .notDirectory)
     }
 
+    /// Pages of 200 x 300 and a fraction, each filled as `draw` does on white.
+    func writeDocument(named name: String, pages: [(CGContext) -> Void]) -> URL {
+        let url = url(name)
+        let context = CGContext(url as CFURL, mediaBox: nil, nil)!
+        for draw in pages {
+            var box = CGRect(x: 0, y: 0, width: 200.3, height: 300.3)
+            context.beginPage(mediaBox: &box)
+            draw(context)
+            context.endPage()
+        }
+        context.closePDF()
+        return url
+    }
+
     /// Page 1 is 400 x 600 with a red top-left quadrant, page 2 is 600 x 400 with a blue bottom-right quadrant.
     func writeTwoPageDocument(named name: String = "two-pages.pdf", password: String? = nil) -> URL {
         let url = url(name)

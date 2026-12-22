@@ -13,12 +13,16 @@ public enum PDFSourceError: Error, Equatable, Sendable {
 /// Core Graphics reads the file lazily and allows drawing its pages from several threads at once.
 public final class PDFDocumentSource: @unchecked Sendable {
     private let document: CGPDFDocument
+    /// Whether the PDF is known to be black and white, as `looksBlackAndWhite()` finds out. Its pages
+    /// are then shown like paper in dark mode.
+    public let isBlackAndWhite: Bool
 
-    public init(url: URL) throws(PDFSourceError) {
+    public init(url: URL, isBlackAndWhite: Bool = false) throws(PDFSourceError) {
         guard let document = CGPDFDocument(url as CFURL) else { throw .unreadable }
         guard document.isUnlocked || document.unlockWithPassword("") else { throw .passwordProtected }
         guard document.numberOfPages > 0 else { throw .noPages }
         self.document = document
+        self.isBlackAndWhite = isBlackAndWhite
     }
 
     public var pageCount: Int { document.numberOfPages }
@@ -32,14 +36,19 @@ public final class PDFDocumentSource: @unchecked Sendable {
         }
     }
 
-    public func renderer(forPageAt index: Int) -> (any PageBackgroundRenderer)? {
-        document.page(at: index + 1).map(PDFPageBackgroundRenderer.init)
+    /// - Parameter appearance: How paper looks. Only a black-and-white PDF follows it.
+    public func renderer(forPageAt index: Int, appearance: PaperAppearance = .light) -> (any PageBackgroundRenderer)? {
+        document.page(at: index + 1).map {
+            PDFPageBackgroundRenderer(page: $0, paperAppearance: isBlackAndWhite ? appearance : .light)
+        }
     }
 }
 
 struct PDFPageBackgroundRenderer: PageBackgroundRenderer, @unchecked Sendable {
     let page: CGPDFPage
-    let paperAppearance = PaperAppearance.light
+    var paperAppearance = PaperAppearance.light
+
+    var drawsBlackOnWhite: Bool { true }
 
     static func displaySize(of page: CGPDFPage) -> CGSize {
         let box = page.getBoxRect(.cropBox)

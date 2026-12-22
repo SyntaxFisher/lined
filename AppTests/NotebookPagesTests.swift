@@ -155,6 +155,22 @@ final class NotebookPagesTests {
         #expect(pdf.pageCount == 3 && pdf.page(at: 1)?.string?.contains("Slide 1") == true)
     }
 
+    @Test func aBlackAndWhitePDFIsDarkInDarkModeAndExportsAsItWas() async throws {
+        let session = try await makeNotebook()
+        let slide = session.pages[1]
+        #expect(session.paperAppearance(of: slide, in: .dark) == .dark)
+        #expect(session.paperAppearance(of: slide, in: .light) == .light)
+        let dark = try #require(await session.thumbnail(for: slide, appearance: .dark))
+        #expect(compare(dark, dark).inked > 800 * 800 / 2)
+
+        let url = try await session.exportPDF(titled: "Light")
+        let exported = try PDFDocumentSource(url: url)
+        let page = try #require(exported.renderer(forPageAt: 1))
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let light = try #require(PageRasterizer.image(of: page, pageSize: bounds.size, region: bounds, scale: 1))
+        #expect(compare(light, light).inked < 800 * 800 / 10)
+    }
+
     @Test func deletingAllPagesIsRefused() async throws {
         let session = try await makeNotebook()
         await session.deletePages(Set(session.pages.map(\.id)))

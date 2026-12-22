@@ -15,6 +15,14 @@ public enum PaperAppearance: Hashable, Sendable {
         }
     }
 
+    /// The colour that black has on this paper, close to that of black ink there.
+    var blackColor: CGColor {
+        switch self {
+        case .light: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+        case .dark: CGColor(srgbRed: 0.92, green: 0.92, blue: 0.93, alpha: 1)
+        }
+    }
+
     /// The colour of lines, squares and dots, quieter than any ink.
     var rulingColor: CGColor {
         switch self {
@@ -25,12 +33,12 @@ public enum PaperAppearance: Hashable, Sendable {
 }
 
 extension Page {
-    /// How the page looks where paper has the given appearance. A PDF page keeps its own colours and
-    /// is always light.
-    public func paperAppearance(in appearance: PaperAppearance) -> PaperAppearance {
+    /// How the page looks where paper has the given appearance. A page of a black-and-white PDF looks
+    /// like paper; any other PDF page keeps its own colours and is always light.
+    public func paperAppearance(in appearance: PaperAppearance, pdfSource: (PDFSource.ID) -> PDFDocumentSource?) -> PaperAppearance {
         switch background {
         case .paper: appearance
-        case .pdf: .light
+        case .pdf(let source, _): pdfSource(source)?.isBlackAndWhite == true ? appearance : .light
         }
     }
 }

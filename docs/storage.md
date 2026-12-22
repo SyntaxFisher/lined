@@ -12,6 +12,7 @@ Library/
       view-state.json               where the reader left off
       drawings/<page-id>.drawing    ink of one page (PencilKit data)
       sources/<source-id>.pdf       imported PDF files, unmodified
+      sources/<source-id>.json      whether the PDF is black and white; found out again if missing
 ```
 
 Cover pictures are derived data and live in the caches directory.

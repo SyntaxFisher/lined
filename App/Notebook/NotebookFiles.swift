@@ -36,7 +36,7 @@ actor NotebookFiles {
     func openPDFSources(of document: NotebookDocument) -> [PDFSource.ID: PDFDocumentSource] {
         var sources: [PDFSource.ID: PDFDocumentSource] = [:]
         for id in document.referencedPDFSources {
-            sources[id] = try? PDFDocumentSource(url: package.pdfSourceURL(id))
+            sources[id] = try? package.openPDFSource(id)
         }
         return sources
     }
@@ -50,7 +50,7 @@ actor NotebookFiles {
         }
         _ = try PDFDocumentSource(url: url)
         let id = try package.addPDFSource(copying: url)
-        let source = try PDFDocumentSource(url: package.pdfSourceURL(id))
+        let source = try package.openPDFSource(id)
         return (id, source, source.pageSizes)
     }
 
@@ -74,7 +74,7 @@ actor NotebookFiles {
     /// Takes in a PDF whose pages are pasted, under the identifier it has in the notebook it comes from.
     func addPDFSource(_ id: PDFSource.ID, copying url: URL) throws -> PDFDocumentSource {
         try package.addPDFSource(copying: url, as: id)
-        return try PDFDocumentSource(url: package.pdfSourceURL(id))
+        return try package.openPDFSource(id)
     }
 
     /// The page's stored ink, or an empty drawing when the page has none. A drawing that cannot be
@@ -90,5 +90,19 @@ actor NotebookFiles {
 
     func saveDrawing(_ drawing: PKDrawing, for pageID: Page.ID) throws {
         try package.writeDrawing(drawing.strokes.isEmpty ? nil : drawing.dataRepresentation(), for: pageID)
+    }
+}
+
+nonisolated extension NotebookPackage {
+    /// Opens a PDF of the notebook. The first time, that includes finding out whether it is black and
+    /// white, which is then kept beside it.
+    func openPDFSource(_ id: PDFSource.ID) throws -> PDFDocumentSource {
+        let url = pdfSourceURL(id)
+        if let isBlackAndWhite = readIsBlackAndWhite(id) {
+            return try PDFDocumentSource(url: url, isBlackAndWhite: isBlackAndWhite)
+        }
+        let isBlackAndWhite = try PDFDocumentSource(url: url).looksBlackAndWhite()
+        try? writeIsBlackAndWhite(isBlackAndWhite, for: id)
+        return try PDFDocumentSource(url: url, isBlackAndWhite: isBlackAndWhite)
     }
 }

@@ -55,7 +55,7 @@ actor CoverStore {
     private func renderCover(for notebook: Notebook, appearance: PaperAppearance) async -> CGImage? {
         let package = packages.package(for: notebook.id)
         guard let page = try? package.readDocument().pages.first else { return nil }
-        let background = page.backgroundRenderer(appearance: appearance) { try? PDFDocumentSource(url: package.pdfSourceURL($0)) }
+        let background = page.backgroundRenderer(appearance: appearance) { try? package.openPDFSource($0) }
         let drawing = (try? package.readDrawing(for: page.id)).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
         return await PageThumbnailRenderer.image(
             pageSize: page.size.cgSize, background: background, drawing: drawing, maxPixelLength: 640
@@ -79,7 +79,7 @@ actor CoverStore {
     }
 
     private func fileURL(for notebookID: Notebook.ID, appearance: PaperAppearance) -> URL {
-        let suffix = appearance == .dark ? "-dark" : ""
+        let suffix = appearance == .dark ? "-dark-paper" : ""
         return directory.appending(path: "\(notebookID)\(suffix).jpg", directoryHint: .notDirectory)
     }
 }

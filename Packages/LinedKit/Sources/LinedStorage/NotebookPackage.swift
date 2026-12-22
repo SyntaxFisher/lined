@@ -8,6 +8,7 @@ import LinedModel
 ///       view-state.json          reading position
 ///       drawings/<page-id>.drawing
 ///       sources/<source-id>.pdf
+///       sources/<source-id>.json   what was found out about the PDF
 ///
 /// Drawings are opaque data to this module; the app decides their encoding.
 public struct NotebookPackage: Equatable, Sendable {
@@ -80,6 +81,15 @@ public struct NotebookPackage: Equatable, Sendable {
         return id
     }
 
+    /// Whether the PDF is black and white, or `nil` while nobody has found out.
+    public func readIsBlackAndWhite(_ id: PDFSource.ID) -> Bool? {
+        try? VersionedJSON.read(PDFSourceFile.self, from: pdfSourceInfoURL(id)).isBlackAndWhite
+    }
+
+    public func writeIsBlackAndWhite(_ isBlackAndWhite: Bool, for id: PDFSource.ID) throws {
+        try VersionedJSON.write(PDFSourceFile(isBlackAndWhite: isBlackAndWhite), to: pdfSourceInfoURL(id))
+    }
+
     // MARK: View state
 
     /// The stored reading position, or the default when none was stored or it cannot be read.
@@ -100,6 +110,7 @@ public struct NotebookPackage: Equatable, Sendable {
         let sourceIDs = Set(document.referencedPDFSources.map(\.rawValue))
         try removeFiles(in: drawingsDirectory, withExtension: "drawing", keeping: pageIDs)
         try removeFiles(in: sourcesDirectory, withExtension: "pdf", keeping: sourceIDs)
+        try removeFiles(in: sourcesDirectory, withExtension: "json", keeping: sourceIDs)
     }
 
     func createDirectories() throws {
@@ -124,6 +135,10 @@ public struct NotebookPackage: Equatable, Sendable {
     private var drawingsDirectory: URL { url.appending(path: "drawings", directoryHint: .isDirectory) }
     private var sourcesDirectory: URL { url.appending(path: "sources", directoryHint: .isDirectory) }
 
+    private func pdfSourceInfoURL(_ id: PDFSource.ID) -> URL {
+        sourcesDirectory.appending(path: "\(id).json", directoryHint: .notDirectory)
+    }
+
     private func drawingURL(for pageID: Page.ID) -> URL {
         drawingsDirectory.appending(path: "\(pageID).drawing", directoryHint: .notDirectory)
     }
@@ -134,4 +149,11 @@ private struct NotebookFile: VersionedFile {
 
     var formatVersion = NotebookFile.currentFormatVersion
     var pages: [Page]
+}
+
+private struct PDFSourceFile: VersionedFile {
+    static let currentFormatVersion = 1
+
+    var formatVersion = PDFSourceFile.currentFormatVersion
+    var isBlackAndWhite: Bool
 }
