@@ -44,8 +44,8 @@ struct PaperRenderingTests {
             let renderer = PaperBackgroundRenderer(template: template, appearance: .dark)
             let bitmap = Bitmap(try #require(PageRasterizer.image(of: renderer, pageSize: pageSize, region: region, scale: 2)))
             let paper = bitmap.color(x: 2, y: 2)
-            #expect(max(paper.red, paper.green, paper.blue) < 40)
-            let ruled = bitmap.colors.count { $0.green > paper.green + 15 }
+            #expect(paper.green < 20 && paper.red == paper.green && paper.blue == paper.green)
+            let ruled = bitmap.colors.count { $0.green > paper.green + 8 }
             #expect(template == .blank ? ruled == 0 : ruled > 1_000, "\(template)")
         }
     }

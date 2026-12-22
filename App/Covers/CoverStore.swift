@@ -79,7 +79,7 @@ actor CoverStore {
     }
 
     private func fileURL(for notebookID: Notebook.ID, appearance: PaperAppearance) -> URL {
-        let suffix = appearance == .dark ? "-dark-paper" : ""
+        let suffix = appearance == .dark ? "-dark-neutral" : ""
         return directory.appending(path: "\(notebookID)\(suffix).jpg", directoryHint: .notDirectory)
     }
 }

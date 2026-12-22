@@ -98,7 +98,7 @@ final class PagedCanvasView: UIView {
 
     /// Around light paper the desk is a little darker than the paper, and around dark paper as well.
     static let deskColor = UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(red: 0.035, green: 0.037, blue: 0.045, alpha: 1) : .secondarySystemBackground
+        traits.userInterfaceStyle == .dark ? .black : .secondarySystemBackground
     }
 
     /// Document points per page point. PencilKit draws no even line thinner than 0.5 of its points,

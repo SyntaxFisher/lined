@@ -215,8 +215,12 @@ extension PKInk {
 
 private extension UIColor {
     func isNearly(_ other: UIColor) -> Bool {
-        guard let own = cgColor.components, let others = other.cgColor.components, own.count == others.count else { return false }
-        return zip(own, others).allSatisfy { abs($0 - $1) < 0.002 }
+        func components(_ color: UIColor) -> [CGFloat] {
+            var (red, green, blue, alpha) = (CGFloat.zero, CGFloat.zero, CGFloat.zero, CGFloat.zero)
+            color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            return [red, green, blue, alpha]
+        }
+        return zip(components(self), components(other)).allSatisfy { abs($0 - $1) < 0.002 }
     }
 }
 

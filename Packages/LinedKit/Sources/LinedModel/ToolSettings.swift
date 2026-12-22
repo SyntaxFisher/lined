@@ -12,7 +12,7 @@ public enum InkColor: String, Codable, CaseIterable, Sendable {
     /// Red, green and blue in sRGB, each from 0 to 1.
     public var components: (red: Double, green: Double, blue: Double) {
         switch self {
-        case .black: (0.07, 0.07, 0.08)
+        case .black: (0, 0, 0)
         case .gray: (0.45, 0.45, 0.48)
         case .blue: (0.04, 0.33, 0.80)
         case .green: (0.11, 0.55, 0.26)

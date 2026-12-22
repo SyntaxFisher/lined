@@ -11,15 +11,15 @@ public enum PaperAppearance: Hashable, Sendable {
     public var paperColor: CGColor {
         switch self {
         case .light: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        case .dark: CGColor(srgbRed: 0.106, green: 0.114, blue: 0.133, alpha: 1)
+        case .dark: CGColor(srgbRed: 0.067, green: 0.067, blue: 0.067, alpha: 1)
         }
     }
 
-    /// The colour that black has on this paper, close to that of black ink there.
+    /// The colour that black has on this paper, the same as black ink.
     var blackColor: CGColor {
         switch self {
         case .light: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
-        case .dark: CGColor(srgbRed: 0.92, green: 0.92, blue: 0.93, alpha: 1)
+        case .dark: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
         }
     }
 
@@ -27,7 +27,7 @@ public enum PaperAppearance: Hashable, Sendable {
     var rulingColor: CGColor {
         switch self {
         case .light: CGColor(srgbRed: 0.70, green: 0.76, blue: 0.84, alpha: 1)
-        case .dark: CGColor(srgbRed: 0.24, green: 0.285, blue: 0.355, alpha: 1)
+        case .dark: CGColor(srgbRed: 0.18, green: 0.18, blue: 0.18, alpha: 1)
         }
     }
 }

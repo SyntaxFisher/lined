@@ -32,6 +32,10 @@ struct DarkPaperTests {
         #expect(PKInk(.monoline, color: .cyan).isConvertedPenColor == nil)
     }
 
+    @Test func blackInkIsPureWhiteOnDarkPaper() {
+        #expect(isSame(blackOnDark, UIColor(red: 1, green: 1, blue: 1, alpha: 1)))
+    }
+
     @Test func inkOnDarkPaperKeepsItsColor() async throws {
         let canvas = try await CanvasHarness(style: .dark)
         defer { canvas.close() }
