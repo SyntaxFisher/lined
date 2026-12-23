@@ -13,6 +13,7 @@ public enum PDFSourceError: Error, Equatable, Sendable {
 /// Core Graphics reads the file lazily and allows drawing its pages from several threads at once.
 public final class PDFDocumentSource: @unchecked Sendable {
     private let document: CGPDFDocument
+    let url: URL
     /// Whether the PDF is known to be black and white, as `looksBlackAndWhite()` finds out. Its pages
     /// are then shown like paper in dark mode.
     public let isBlackAndWhite: Bool
@@ -22,6 +23,7 @@ public final class PDFDocumentSource: @unchecked Sendable {
         guard document.isUnlocked || document.unlockWithPassword("") else { throw .passwordProtected }
         guard document.numberOfPages > 0 else { throw .noPages }
         self.document = document
+        self.url = url
         self.isBlackAndWhite = isBlackAndWhite
     }
 

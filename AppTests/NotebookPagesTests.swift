@@ -1,3 +1,4 @@
+import LinedAssistant
 import LinedModel
 import LinedRendering
 import LinedStorage
@@ -62,6 +63,29 @@ final class NotebookPagesTests {
         #expect((0..<3).map { pdf.page(at: $0)!.bounds(for: .mediaBox).size } == session.pages.map(\.size.cgSize))
         #expect(pdf.page(at: 2)?.string?.contains("Slide 2") == true)
         #expect(pdf.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String == "Week 1/2: Graphs")
+    }
+
+    @Test func theAISeesThePagesItAsksFor() async throws {
+        let session = try await makeNotebook()
+        let result = await session.lookUp(AssistantCall(id: "a", request: .viewPages([3, 9, 1])))
+        let sent = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any])
+        let pages = try #require(sent["pages"] as? [[String: Any]])
+        #expect(pages.map { $0["page"] as? Int } == [3, 1])
+        #expect((sent["text"] as? String)?.contains("Not shown: 9. The notebook has pages 1 to 3") == true)
+    }
+
+    @Test func theAISearchesThePrintedText() async throws {
+        let session = try await makeNotebook()
+        #expect(await session.lookUp(AssistantCall(id: "a", request: .search("slide 2")))
+            == AssistantCallResult(call: AssistantCall(id: "a", request: .unknown), text: """
+            Page 3: Slide 2
+            Handwritten pages, which are not searched: 1.
+            """))
+    }
+
+    @Test func pageNumbersInARowAreWrittenTogether() {
+        #expect(PageRanges.description(of: [1, 2, 3, 7, 9, 10]) == "1-3, 7, 9-10")
+        #expect(PageRanges.description(of: []) == "")
     }
 
     @Test func exportsOnlyTheChosenPagesInTheirOrder() async throws {

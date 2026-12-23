@@ -1,9 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { Accounts, microdollars } from "./accounts.ts";
 import { createApp } from "./app.ts";
+import { ClaudeAssistant } from "./assistant.ts";
 import { Budget } from "./budget.ts";
 import { readAPIKey, readConfig } from "./config.ts";
-import { ClaudeExplainer } from "./explanation.ts";
 
 const config = readConfig();
 const accounts = new Accounts(config.databasePath);
@@ -11,7 +11,7 @@ const log = (entry: Record<string, unknown>) => console.log(JSON.stringify(entry
 const server = createApp({
   accounts,
   budget: new Budget(accounts, config.monthlyBudget * microdollars),
-  explainer: new ClaudeExplainer(new Anthropic({ apiKey: readAPIKey(), timeout: 120_000 }), config.model),
+  assistant: new ClaudeAssistant(new Anthropic({ apiKey: readAPIKey(), timeout: 300_000 }), config.model),
   log,
 });
 

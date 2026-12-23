@@ -9,7 +9,7 @@ UIKit lives in a local Swift package, `Packages/LinedKit`, and is tested on the 
 | --- | --- | --- |
 | `LinedModel` | The library tree, notebooks, pages, the drawing tools and their invariants. Pure values. | Foundation |
 | `LinedStorage` | Reads and writes the library and notebook packages on disk. | `LinedModel` |
-| `LinedRendering` | Draws page backgrounds, light or dark paper and PDF, into bitmaps and exported PDFs. | `LinedModel`, CoreGraphics |
+| `LinedRendering` | Draws page backgrounds, light or dark paper and PDF, into bitmaps and exported PDFs, and searches the text of PDFs. | `LinedModel`, CoreGraphics, PDFKit |
 | `LinedLayout` | Geometry of the canvas: page stack, render planning, tool bar docking. | CoreGraphics |
 | `LinedInk` | Which page a stroke belongs to, which pages changed, the undo history, and which shape a drawn line stands for or how it looks smoothed. | `LinedLayout` |
 | `LinedAssistant` | Talks to the backend that asks the AI. | Foundation |
@@ -31,7 +31,8 @@ The app target is split by feature:
 - `App/Tools` is the floating tool bar with the options of each tool.
 - `App/Covers` renders and caches the cover pictures of the library.
 - `App/Export` writes pages as a PDF.
-- `App/Assistant` explains circled passages and holds the access to the backend.
+- `App/Assistant` answers questions about circled passages and holds the access to the backend.
+- `App/Settings` greets new readers and holds the settings. Both ask whether the reader wants the AI.
 
 ## Document model
 
@@ -258,14 +259,28 @@ and `CircledRegion` in `LinedLayout` turns it into a rectangle on the page it li
 around it and never smaller than a line of writing needs. The canvas takes the touches with the same
 gesture as the eraser, so PencilKit never sees them and nothing reaches the undo history.
 
-`PassagePictures` draws the rectangle large and the whole page once more for context, always as on
-light paper, and `AssistantClient` in `LinedAssistant` sends both to the [backend](backend.md) and
-reads the explanation as it is written. `ExplanationCard` shows it in a popover at the rectangle.
-Closing the card cancels the request, takes the line away and returns to the tool used before.
-Explanations are not saved.
+`PagePictureForAI` draws the rectangle large and the whole page once more for context, always as on
+light paper. `AssistantCard` shows the conversation about them in a popover at the rectangle: first
+the explanation, then the answers to further questions. Closing the card cancels the request, takes
+the line away and returns to the tool used before. Conversations are not saved.
 
-`AssistantModel` keeps the access link in the keychain of the device. Without one, the card asks for
-it and says what is sent where.
+The AI works in steps, and `AssistantChat` runs them:
+
+1. The app sends the whole conversation to the [backend](backend.md), which remembers nothing, and
+   reads the answer as it is written.
+2. If the answer ends in calls, the AI wants something from the notebook. `NotebookLookup` finds it:
+   pages as pictures, or the pages of a PDF whose printed text matches a search. The app sends only
+   what was asked for, adds it to the conversation and starts again.
+3. An answer without calls is complete.
+
+The AI calculates and draws in a sandbox of the provider, which never sees the notebook. The card
+shows its diagrams between the text, and a line for each page it looked at, search and calculation.
+`AssistantConversation` in `LinedAssistant` only ever grows at its end, because the model's own
+notes in it are valid only after what they followed. What was left unanswered is dropped from the end.
+
+`AssistantModel` keeps whether the reader wants the AI and the access link, which is in the keychain
+of the device. Without a yes there is no explain tool, a squeeze shows the options of the tool in use,
+and no request can be made. Without an access link, the card asks for it and says what is sent where.
 
 ## Undo
 

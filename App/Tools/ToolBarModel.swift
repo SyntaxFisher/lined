@@ -26,6 +26,15 @@ final class ToolBarModel {
         didSet { defaults.set(edge.rawValue, forKey: Preference.toolBarEdge) }
     }
 
+    /// Whether the reader wants the AI. Without it, its tool is missing.
+    var offersAI = true {
+        didSet {
+            if !offersAI, settings.tool == .explain { settings.selectPreviousTool() }
+        }
+    }
+
+    var tools: [DrawingTool] { DrawingTool.allCases.filter { $0 != .explain || offersAI } }
+
     /// Whether the bar shows the options of the selected tool.
     var isShowingOptions = false
 
@@ -51,9 +60,9 @@ final class ToolBarModel {
     func perform(_ shortcut: PencilShortcut) {
         switch shortcut {
         case .toggleEraser: settings.toggleEraser()
-        case .toggleExplain: settings.toggleExplain()
+        case .toggleExplain where offersAI: settings.toggleExplain()
         case .selectPreviousTool: settings.selectPreviousTool()
-        case .toggleOptions: isShowingOptions = settings.tool.hasOptions && !isShowingOptions
+        case .toggleOptions, .toggleExplain: isShowingOptions = settings.tool.hasOptions && !isShowingOptions
         }
         isShowingOptions = isShowingOptions && settings.tool.hasOptions
     }

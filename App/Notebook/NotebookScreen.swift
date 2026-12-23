@@ -44,6 +44,7 @@ private struct NotebookEditor: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(LibraryModel.self) private var library
     @Environment(LibraryNavigator.self) private var navigator
+    @Environment(AssistantModel.self) private var assistant
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @State private var isShowingPages = false
@@ -108,6 +109,9 @@ private struct NotebookEditor: View {
                     Task { await session.save() }
                 }
             }
+            .onChange(of: assistant.isWanted, initial: true) { _, isWanted in
+                toolBar.offersAI = isWanted == true
+            }
             .onChange(of: circled) { _, passage in
                 // Who has read an explanation goes on writing.
                 if passage == nil, toolBar.settings.tool == .explain {
@@ -140,8 +144,8 @@ private struct NotebookEditor: View {
             }
         )
         .popover(item: $circled, attachmentAnchor: .rect(.rect(circled?.place ?? .zero)), arrowEdge: .top) { passage in
-            ExplanationCard(passage: passage, session: session)
-                .environment(environment.assistant)
+            AssistantCard(passage: passage, session: session, notebookTitle: title)
+                .environment(assistant)
         }
         // The canvas keeps its size when a keyboard comes up: PencilKit drops a lasso selection
         // whenever its view is resized.

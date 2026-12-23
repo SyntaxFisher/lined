@@ -15,6 +15,8 @@ public enum AssistantError: Error, Equatable {
     case busy
     /// The model does not answer what was asked.
     case declined
+    /// The conversation has too many pages or questions to go on.
+    case tooLong
     /// The backend or the model behind it does not work at the moment.
     case unavailable
     case offline
@@ -23,10 +25,13 @@ public enum AssistantError: Error, Equatable {
 /// Talks to the Lined backend, which asks the AI.
 public struct AssistantClient: Sendable {
     public enum Event: Equatable, Sendable {
-        /// The next piece of the explanation.
+        /// The next piece of the answer.
         case text(String)
-        /// The end of the explanation, which is cut short if the model ran out of room.
-        case finished(Quota, isTruncated: Bool)
+        /// The AI has begun to calculate or to draw.
+        case calculating
+        /// A picture the AI has drawn.
+        case picture(Data)
+        case finished(AssistantAnswer)
     }
 
     private let connection: BackendConnection
@@ -45,17 +50,13 @@ public struct AssistantClient: Sendable {
         }
     }
 
-    /// Explains a circled passage. The events end with `finished` or an `AssistantError`.
-    ///
-    /// - Parameters:
-    ///   - region: What was circled, as a JPEG.
-    ///   - page: The page it is on, as a JPEG.
-    public func explain(region: Data, page: Data) -> AsyncThrowingStream<Event, any Error> {
+    /// Asks for the next answer. The events end with `finished` or an `AssistantError`.
+    public func answer(to conversation: AssistantConversation) -> AsyncThrowingStream<Event, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     try await Self.translatingErrors {
-                        try await stream(region: region, page: page) { continuation.yield($0) }
+                        try await stream(conversation) { continuation.yield($0) }
                     }
                     continuation.finish()
                 } catch {
@@ -66,11 +67,11 @@ public struct AssistantClient: Sendable {
         }
     }
 
-    private func stream(region: Data, page: Data, onEvent: (Event) -> Void) async throws {
-        var request = connection.request("v1/explanations")
+    private func stream(_ conversation: AssistantConversation, onEvent: (Event) -> Void) async throws {
+        var request = connection.request("v1/answers")
         request.httpMethod = "POST"
         request.timeoutInterval = 60
-        request.httpBody = try JSONEncoder().encode(["region": region.base64EncodedString(), "page": page.base64EncodedString()])
+        request.httpBody = try JSONEncoder().encode(conversation)
         let (bytes, response) = try await session.bytes(for: request)
         guard Self.status(of: response) == 200 else {
             var body = Data()
@@ -84,9 +85,12 @@ public struct AssistantClient: Sendable {
             switch event.name {
             case "text":
                 onEvent(.text(try Self.decoder.decode(TextEvent.self, from: data).text))
+            case "calculating":
+                onEvent(.calculating)
+            case "picture":
+                onEvent(.picture(try Self.decoder.decode(PictureEvent.self, from: data).data))
             case "done":
-                let end = try Self.decoder.decode(DoneEvent.self, from: data)
-                onEvent(.finished(end.quota, isTruncated: end.truncated))
+                onEvent(.finished(try Self.decoder.decode(AssistantAnswer.self, from: data)))
                 return
             case "error":
                 throw Self.error(status: 200, body: data)
@@ -94,13 +98,13 @@ public struct AssistantClient: Sendable {
                 continue
             }
         }
-        // The connection ended before the explanation did.
+        // The connection ended before the answer did.
         throw AssistantError.unavailable
     }
 
     private struct AccountResponse: Decodable { let quota: Quota }
     private struct TextEvent: Decodable { let text: String }
-    private struct DoneEvent: Decodable { let quota: Quota; let truncated: Bool }
+    private struct PictureEvent: Decodable { let data: Data }
     private struct ErrorResponse: Decodable { let error: String }
 
     private static var decoder: JSONDecoder {
@@ -119,6 +123,7 @@ public struct AssistantClient: Sendable {
         case "quota_exceeded": .quotaExceeded
         case "busy": .busy
         case "declined": .declined
+        case "too_long": .tooLong
         default: .unavailable
         }
     }

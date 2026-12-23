@@ -10,14 +10,20 @@ program that runs its TypeScript directly, without a build. Its only dependency 
 | --- | --- |
 | `GET /healthz` | Whether the server runs |
 | `GET /v1/account` | The quota of the account: the share of the month's budget that is left and when it starts anew |
-| `POST /v1/explanations` | Takes `region` and `page`, two JPEGs in base64, and streams server-sent events: `text` with the next piece, then `done` with the quota, or `error` |
+| `POST /v1/answers` | Takes a conversation and streams what the AI says next as server-sent events: `text` with the next piece, `calculating` when it begins to run code, `picture` with a diagram, then `done`, or `error` |
+
+A conversation is the title and page count of the notebook and a list of entries: the `passage` that
+was circled, each `answer` as it was handed out, the `results` of its calls, and each `question`.
+The server remembers nothing between requests. `done` holds the quota, the answer in the model's own
+form for sending it back, the sandbox it calculated in, and its calls: `view_pages` and
+`search_notebook`, which only the app can answer. The types are in `src/conversation.ts`.
 
 Requests carry the token of an account as `Authorization: Bearer`. An error has a code that the app
 turns into a sentence: `unauthorized`, `quota_exceeded`, `busy`, `declined`, `server_budget_exceeded`,
-`model_unavailable`.
+`model_unavailable`, `too_long`.
 
-The instructions to the model live on the server. A token is therefore good for the features of
-Lined and not for free use of the API key.
+The instructions and tools of the model live on the server. A token is therefore good for the features
+of Lined and not for free use of the API key.
 
 ## Accounts and budgets
 
@@ -27,7 +33,7 @@ the account is added, and keeps it in the keychain.
 
 A request is let through only if the account and the whole server can still pay for it at its most
 expensive. That amount is set aside until the real cost is known, so requests at the same time
-cannot overspend. Costs come from the token counts of the API and the prices in
+cannot overspend. A model that calculates for long can cost a little more than was set aside. Costs come from the token counts of the API and the prices in
 `src/pricing.ts`, which have to be kept up to date by hand. An answer the app no longer waits for is
 read to its end, because only then is its cost known. Budgets start anew with each calendar month in UTC.
 
@@ -35,9 +41,9 @@ As a second limit, set a spend limit on the API key's workspace at the provider.
 
 ## Privacy
 
-Pictures and explanations pass through memory and are neither stored nor logged. The database holds
+Conversations pass through memory and are neither stored nor logged. The database holds
 sums per account and month. The log has a line per request with the account's number, the cost and
-the duration. The provider keeps requests under its own terms, normally for up to 30 days.
+the duration. Diagrams are deleted at the provider as soon as they are fetched. The provider keeps requests under its own terms, normally for up to 30 days, and the files of the sandbox as well.
 
 ## Development
 

@@ -46,13 +46,16 @@ struct AssistantClientTests {
 
     private func events(_ answer: StubProtocol.Answer) async throws -> [AssistantClient.Event] {
         var events: [AssistantClient.Event] = []
-        for try await event in try client(answer).explain(region: Data([1]), page: Data([2])) { events.append(event) }
+        for try await event in try client(answer).answer(to: conversation) { events.append(event) }
         return events
     }
 
+    private let conversation = AssistantConversation(
+        notebookTitle: "Analysis", pageCount: 9, region: Data([1]), page: AssistantPage(page: 7, picture: Data([2]))
+    )
     private let quota = #"{"remaining":0.75,"resetsAt":"2027-01-01T00:00:00Z"}"#
 
-    @Test func readsAnExplanation() async throws {
+    @Test func readsAnAnswer() async throws {
         let stream = """
         event: text
         data: {"text":"The power\\n"}
@@ -62,16 +65,29 @@ struct AssistantClientTests {
         event: text
         data: {"text":"rule: x²"}
 
+        event: calculating
+        data: {}
+
+        event: picture
+        data: {"data":"AQI="}
+
         event: done
-        data: {"quota":\(quota),"truncated":false}
+        data: {"quota":\(quota),"truncated":false,"content":"[]","container":"c1","calls":[{"id":"a","name":"view_pages","input":{"pages":[3,4]}},{"id":"b","name":"search_notebook","input":{"query":"NPV"}},{"id":"c","name":"view_pages","input":{"pages":"3"}},{"id":"d","name":"dance","input":null}]}
 
 
         """
         let expected = Quota(remaining: 0.75, resetsAt: Date(timeIntervalSince1970: 1_798_761_600))
-        #expect(try await events(.init(body: stream)) == [.text("The power\n"), .text("rule: x²"), .finished(expected, isTruncated: false)])
+        let calls = [
+            AssistantCall(id: "a", request: .viewPages([3, 4])), AssistantCall(id: "b", request: .search("NPV")),
+            AssistantCall(id: "c", request: .unknown), AssistantCall(id: "d", request: .unknown),
+        ]
+        let answer = AssistantAnswer(quota: expected, truncated: false, calls: calls, content: "[]", container: "c1")
+        #expect(try await events(.init(body: stream)) == [
+            .text("The power\n"), .text("rule: x²"), .calculating, .picture(Data([1, 2])), .finished(answer),
+        ])
         let request = StubProtocol.requests.withLock { $0[host] }
         #expect(request?.value(forHTTPHeaderField: "Authorization") == "Bearer token")
-        #expect(request?.url?.absoluteString == "https://\(host)/v1/explanations")
+        #expect(request?.url?.absoluteString == "https://\(host)/v1/answers")
     }
 
     @Test func readsTheQuota() async throws {
@@ -80,7 +96,7 @@ struct AssistantClientTests {
 
     @Test(arguments: [
         (401, "unauthorized", AssistantError.unauthorized), (402, "quota_exceeded", .quotaExceeded), (429, "busy", .busy),
-        (503, "server_budget_exceeded", .unavailable), (200, "declined", .declined), (200, "model_unavailable", .unavailable),
+        (503, "server_budget_exceeded", .unavailable), (200, "declined", .declined), (413, "too_long", .tooLong), (200, "model_unavailable", .unavailable),
     ])
     func tellsFailuresApart(status: Int, code: String, expected: AssistantError) async throws {
         let body = #"{"error":"\#(code)"}"#
@@ -89,7 +105,7 @@ struct AssistantClientTests {
         }
     }
 
-    @Test func anExplanationThatBreaksOffIsAFailure() async throws {
+    @Test func anAnswerThatBreaksOffIsAFailure() async throws {
         await #expect(throws: AssistantError.unavailable) {
             try await events(.init(body: "event: text\ndata: {\"text\":\"half\"}\n\n"))
         }

@@ -29,11 +29,13 @@ nonisolated enum ErrorMessage {
         case AssistantError.unauthorized:
             "This access link doesn't work. Check that you have copied all of it."
         case AssistantError.quotaExceeded:
-            "You have used up this month's explanations."
+            "You have used up this month's AI."
         case AssistantError.busy:
-            "Other explanations are still being written. Try again in a moment."
+            "Other answers are still being written. Try again in a moment."
         case AssistantError.declined:
             "The AI can't help with this."
+        case AssistantError.tooLong:
+            "This conversation has become too long. Circle the passage again to start a new one."
         case AssistantError.unavailable:
             "The AI can't be reached right now."
         case AssistantError.offline:

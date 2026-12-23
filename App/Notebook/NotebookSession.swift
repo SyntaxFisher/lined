@@ -25,7 +25,7 @@ final class NotebookSession: NotebookHistory {
 
     @ObservationIgnored private let files: NotebookFiles
     @ObservationIgnored private let ink: PageInkStore
-    @ObservationIgnored private var pdfSources: [PDFSource.ID: PDFDocumentSource]
+    @ObservationIgnored private(set) var pdfSources: [PDFSource.ID: PDFDocumentSource]
     @ObservationIgnored private let onContentChange: () -> Void
     @ObservationIgnored private let thumbnails = NSCache<NSString, CGImage>()
     @ObservationIgnored private weak var canvas: (any PagedCanvasControlling)?
@@ -277,25 +277,17 @@ final class NotebookSession: NotebookHistory {
         if canRedo != history.canRedo { canRedo = history.canRedo }
     }
 
-    // MARK: Explaining
-
-    /// Pictures of a circled passage with everything that was drawn so far, for the AI.
-    func pictures(of passage: CircledPassage) async -> PassagePictures? {
-        canvas?.reportPendingInk()
-        guard let index = document.index(of: passage.pageID) else { return nil }
-        let page = pages[index]
-        return await PassagePictures.make(
-            of: passage.region, pageSize: page.size.cgSize,
-            background: backgroundRenderer(for: page, appearance: .light), drawing: await ink.drawing(for: page.id)
-        )
-    }
-
     // MARK: Diagnostics
 
     /// What the canvas shows, with all that was drawn reported first.
     func canvasSnapshotForDiagnostics() -> CanvasSnapshot? {
         canvas?.reportPendingInk()
         return canvas?.diagnosticsSnapshot()
+    }
+
+    /// Has the canvas report what was drawn last, so that the notebook knows all of its ink.
+    func reportPendingInk() {
+        canvas?.reportPendingInk()
     }
 
     /// The ink of a page, in page points.

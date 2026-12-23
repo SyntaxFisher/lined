@@ -62,14 +62,40 @@ struct ExplainTests {
 
     @Test func thePicturesShowThePassageLargeAndItsWholePage() async throws {
         let size = PageSize.a4(.portrait).cgSize
-        let pictures = try #require(await PassagePictures.make(
-            of: CGRect(x: 100, y: 100, width: 300, height: 150), pageSize: size,
-            background: PaperBackgroundRenderer(template: .lined), drawing: PKDrawing()
-        ))
-        let passage = try #require(UIImage(data: pictures.region)?.cgImage)
-        let page = try #require(UIImage(data: pictures.page)?.cgImage)
+        func picture(of passage: CGRect?) async -> CGImage? {
+            await PagePictureForAI.jpeg(
+                of: passage, pageSize: size, background: PaperBackgroundRenderer(template: .lined), drawing: PKDrawing()
+            ).flatMap(UIImage.init)?.cgImage
+        }
+        let passage = try #require(await picture(of: CGRect(x: 100, y: 100, width: 300, height: 150)))
+        let page = try #require(await picture(of: nil))
         #expect(passage.width == 1200 && passage.height == 600)
         #expect(page.height == 1500)
+    }
+
+    @Test func nothingOffersTheAIWithoutAYes() throws {
+        let name = "test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let keychain = Keychain(account: name)
+        defer { keychain.write(nil) }
+        keychain.write("https://lined.example.com/#token")
+
+        let assistant = AssistantModel(keychain: keychain, defaults: defaults)
+        #expect(assistant.isWanted == nil && assistant.client == nil)
+        assistant.isWanted = true
+        #expect(assistant.client != nil)
+        assistant.isWanted = false
+        #expect(assistant.client == nil)
+        #expect(AssistantModel(keychain: keychain, defaults: defaults).isWanted == false)
+
+        let toolBar = ToolBarModel(defaults: defaults)
+        toolBar.perform(.toggleExplain)
+        #expect(toolBar.settings.tool == .explain)
+        toolBar.offersAI = false
+        #expect(toolBar.settings.tool == .pen && !toolBar.tools.contains(.explain))
+        toolBar.perform(.toggleExplain)
+        #expect(toolBar.settings.tool == .pen && toolBar.isShowingOptions)
     }
 
     @Test func theAccessLinkIsKeptUntilDisconnecting() {

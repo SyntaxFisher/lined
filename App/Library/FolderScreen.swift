@@ -18,6 +18,7 @@ struct FolderScreen: View {
     @State private var isChoosingPDF = false
     @State private var isImporting = false
     @State private var isSelecting = false
+    @State private var isShowingSettings = false
     @State private var selection: Set<LibraryEntry.ID> = []
     @State private var isDragging = false
     @State private var dropTarget: Folder.ID?
@@ -87,6 +88,11 @@ struct FolderScreen: View {
                     Button("Done", role: .confirm) { endSelection() }
                 }
             } else {
+                if folderID == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Settings", systemImage: "gearshape") { isShowingSettings = true }
+                    }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     // Sorting stays one long press away from selecting.
                     Menu("Select", systemImage: "checkmark.circle") {
@@ -112,6 +118,9 @@ struct FolderScreen: View {
         .namePrompt($namePrompt)
         .sheet(isPresented: $isCreatingNotebook, onDismiss: openCreatedNotebook) {
             NewNotebookSheet(folderID: folderID) { createdNotebook = $0 }
+        }
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsSheet()
         }
         .sheet(item: $moveRequest) { request in
             MoveSheet(request: request) { endSelection() }

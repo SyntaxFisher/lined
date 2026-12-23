@@ -49,6 +49,7 @@ final class LibraryNavigator {
 
 struct LibraryRootView: View {
     @Environment(LibraryModel.self) private var library
+    @Environment(AssistantModel.self) private var assistant
     @State private var navigator = LibraryNavigator()
 
     var body: some View {
@@ -66,6 +67,9 @@ struct LibraryRootView: View {
         }
         .environment(navigator)
         .importsSharedPDFs(navigator: navigator)
+        .sheet(isPresented: .constant(assistant.isWanted == nil)) {
+            WelcomeSheet()
+        }
         .alert("That didn't work", isPresented: $library.failureMessage.isPresent) {
             Button("OK") {}
         } message: {

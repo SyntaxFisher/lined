@@ -96,7 +96,7 @@ private struct ToolButtons: View {
     var body: some View {
         let stack = model.edge.isHorizontal ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
         stack {
-            ForEach(DrawingTool.allCases, id: \.self) { tool in
+            ForEach(model.tools, id: \.self) { tool in
                 Button {
                     model.tap(tool)
                 } label: {

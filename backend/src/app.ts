@@ -1,16 +1,17 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Account, Accounts } from "./accounts.ts";
+import type { Answer, Assistant, Piece } from "./assistant.ts";
 import type { Budget, Refusal } from "./budget.ts";
-import type { Explainer, Passage } from "./explanation.ts";
+import { type Conversation, ConversationTooLong, InvalidConversation, parseConversation } from "./conversation.ts";
 
 export interface Services {
   accounts: Accounts;
   budget: Budget;
-  explainer: Explainer;
+  assistant: Assistant;
   log: (entry: Record<string, unknown>) => void;
 }
 
-const maxBodyBytes = 6 * 1024 * 1024;
+const maxBodyBytes = 24 * 1024 * 1024;
 
 const refusalStatus: Record<Refusal, number> = { busy: 429, quota_exceeded: 402, server_budget_exceeded: 503 };
 
@@ -31,11 +32,12 @@ class RequestError extends Error {
  *
  * - `GET /healthz` tells whether the server runs.
  * - `GET /v1/account` returns the account's quota.
- * - `POST /v1/explanations` takes a circled passage and streams its explanation as server-sent events.
+ * - `POST /v1/answers` takes a conversation about a circled passage and streams what the AI says next
+ *   as server-sent events.
  *
- * The server asks the model on its own terms and takes no instructions from the app, so that a token
- * is good for Lined's features and not for free use of the key behind them. Pictures and answers
- * pass through memory only and are never logged.
+ * The server holds the instructions and the tools of the model, so that a token is good for Lined's
+ * features and not for free use of the key behind them. Conversations pass through memory only and
+ * are never logged.
  */
 export function createApp(services: Services): Server {
   return createServer({ requestTimeout: 60_000 }, (request, response) => {
@@ -56,9 +58,9 @@ async function handle(request: IncomingMessage, response: ServerResponse, servic
       return sendJSON(response, 200, { ok: true });
     case "GET /v1/account":
       return sendJSON(response, 200, { quota: services.accounts.quota(authenticate(request, services)) });
-    case "POST /v1/explanations": {
+    case "POST /v1/answers": {
       const account = authenticate(request, services);
-      return explain(account, await readPassage(request), response, services);
+      return answer(account, await readConversation(request), response, services);
     }
     default:
       throw new RequestError(404, "not_found");
@@ -72,24 +74,24 @@ function authenticate(request: IncomingMessage, { accounts }: Services): Account
   return account;
 }
 
-async function explain(account: Account, passage: Passage, response: ServerResponse, services: Services): Promise<void> {
-  const { accounts, budget, explainer, log } = services;
-  const reservation = budget.reserve(account, explainer.highestCost);
+async function answer(account: Account, conversation: Conversation, response: ServerResponse, services: Services): Promise<void> {
+  const { accounts, assistant, budget, log } = services;
+  const reservation = budget.reserve(account, assistant.highestCost(conversation));
   if (typeof reservation === "string") throw new RequestError(refusalStatus[reservation], reservation);
 
   const start = performance.now();
   let cost = 0;
-  let result: string;
+  let result: Answer | "declined" | "failed";
   response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" });
   response.flushHeaders();
   // Keeps connections open that proxies would close while the model thinks.
   const heartbeat = setInterval(() => response.write(": waiting\n\n"), 10_000);
   try {
     // The answer is read to its end even if the app has left, because only then is its cost known.
-    result = await explainer.explain(
-      passage,
-      (text) => sendEvent(response, "text", { text }),
-      (reported) => (cost = reported),
+    result = await assistant.answer(
+      conversation,
+      ({ kind, ...piece }: Piece) => sendEvent(response, kind, piece),
+      (reported) => (cost += reported),
     );
   } catch (error) {
     result = "failed";
@@ -98,33 +100,38 @@ async function explain(account: Account, passage: Passage, response: ServerRespo
     clearInterval(heartbeat);
     reservation.settle(cost);
   }
-  if (result === "finished" || result === "truncated") {
-    sendEvent(response, "done", { quota: accounts.quota(account), truncated: result === "truncated" });
+  if (typeof result === "object") {
+    sendEvent(response, "done", { quota: accounts.quota(account), ...result });
   } else {
     sendEvent(response, "error", { error: result === "declined" ? "declined" : "model_unavailable" });
   }
   response.end();
-  log({ event: "explanation", account: account.id, result, cost, milliseconds: Math.round(performance.now() - start) });
+  log({
+    event: "answer",
+    account: account.id,
+    result: typeof result === "string" ? result : result.truncated ? "truncated" : result.calls.length ? "calls" : "finished",
+    entries: conversation.entries.length,
+    cost,
+    milliseconds: Math.round(performance.now() - start),
+  });
 }
 
-async function readPassage(request: IncomingMessage): Promise<Passage> {
+async function readConversation(request: IncomingMessage): Promise<Conversation> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
     if (size <= maxBodyBytes) chunks.push(chunk);
-    else if (size > 4 * maxBodyBytes) break;
+    else if (size > 2 * maxBodyBytes) break;
   }
-  if (size > maxBodyBytes) throw new RequestError(413, "too_large");
-  let body: unknown;
+  if (size > maxBodyBytes) throw new RequestError(413, "too_long");
   try {
-    body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    throw new RequestError(400, "invalid_request");
+    return parseConversation(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  } catch (error) {
+    if (error instanceof ConversationTooLong) throw new RequestError(413, "too_long");
+    if (error instanceof InvalidConversation || error instanceof SyntaxError) throw new RequestError(400, "invalid_request");
+    throw error;
   }
-  const { region, page } = (body ?? {}) as Record<string, unknown>;
-  if (!isJPEG(region) || !isJPEG(page)) throw new RequestError(400, "invalid_request");
-  return { region, page };
 }
 
 /**
@@ -136,15 +143,11 @@ async function discardBody(request: IncomingMessage): Promise<void> {
   try {
     for await (const chunk of request as AsyncIterable<Buffer>) {
       size += chunk.length;
-      if (size > 4 * maxBodyBytes) break;
+      if (size > 2 * maxBodyBytes) break;
     }
   } catch {
     // The app has left.
   }
-}
-
-function isJPEG(value: unknown): value is string {
-  return typeof value === "string" && value.startsWith("/9j/") && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
 function sendJSON(response: ServerResponse, status: number, body: unknown): void {
