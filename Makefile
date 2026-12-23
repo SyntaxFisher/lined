@@ -9,6 +9,9 @@ SIMULATOR_ID = $(shell matches=$$(xcrun simctl list devices available | grep -F 
 	| grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -1)
 
 DERIVED_DATA := build/DerivedData
+# The app and its tests link LinedKit differently. In a shared folder the tests would find the
+# modules that a build of the app left there.
+test-app: DERIVED_DATA := build/TestDerivedData
 APP := $(DERIVED_DATA)/Build/Products/Debug-iphonesimulator/Lined.app
 XCODEBUILD = xcodebuild -project Lined.xcodeproj -scheme Lined \
 	-destination 'platform=iOS Simulator,id=$(SIMULATOR_ID)' \
