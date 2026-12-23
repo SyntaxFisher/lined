@@ -173,7 +173,10 @@ nearest to where the bar is let go. Its glass does not react to touches: glass t
 leaves the bar's hairline edge behind as a second line inside it. In dark mode the bar can still float over the light
 pages of a PDF, so its glass is darkened until its light icons stand out. The bar shows the pen's
 colours as they look on the page in view. A double
-tap on Apple Pencil does what the user chose in the system settings.
+tap on Apple Pencil does what the user chose in the system settings. So does a squeeze of Apple Pencil
+Pro, except that the system's default for it, a palette of tools, switches between the explain tool
+and the tool in use instead. Explaining is a detour: the tool before it stays the one that the eraser
+and the double tap return to.
 
 ## Shapes
 

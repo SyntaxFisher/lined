@@ -41,6 +41,37 @@ struct ToolSettingsTests {
         #expect(settings.tool == .eraser)
     }
 
+    @Test func togglingExplainReturnsToTheToolBeforeIt() {
+        var settings = ToolSettings()
+        for tool in [DrawingTool.pen, .lasso, .eraser] {
+            settings.select(tool)
+
+            settings.toggleExplain()
+            #expect(settings.tool == .explain)
+
+            settings.toggleExplain()
+            #expect(settings.tool == tool)
+        }
+    }
+
+    @Test func explainingIsADetourThatLeavesTheOtherShortcutsAlone() {
+        var settings = ToolSettings()
+        settings.select(.lasso)
+        settings.select(.eraser)
+        settings.toggleExplain()
+        settings.selectPreviousTool()
+        #expect(settings.tool == .eraser)
+
+        settings.finishErasing()
+        #expect(settings.tool == .lasso)
+
+        settings.toggleExplain()
+        settings.toggleEraser()
+        #expect(settings.tool == .eraser)
+        settings.toggleEraser()
+        #expect(settings.tool == .lasso)
+    }
+
     @Test func theEraserHandsOverAfterErasingOnlyWhenSetUpTo() {
         var settings = ToolSettings()
         settings.select(.eraser)
@@ -91,6 +122,7 @@ struct ToolSettingsTests {
         settings.penWidth = .bold
         settings.eraserWidth = .bold
         settings.returnsAfterErasing = false
+        settings.toggleExplain()
 
         let read = try JSONDecoder().decode(ToolSettings.self, from: JSONEncoder().encode(settings))
 

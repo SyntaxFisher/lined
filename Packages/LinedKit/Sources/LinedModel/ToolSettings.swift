@@ -36,7 +36,10 @@ public enum StrokeWidth: String, Codable, CaseIterable, Sendable {
 /// The tool in use and how each tool is set up.
 public struct ToolSettings: Codable, Equatable, Sendable {
     public private(set) var tool = DrawingTool.pen
+    /// The tool used before the one in use. Explaining is a detour that this does not record.
     public private(set) var previousTool = DrawingTool.eraser
+    /// The tool to go on with after explaining, while the explain tool is in use.
+    private var toolBeforeExplaining: DrawingTool?
 
     public var penColor = InkColor.black
     public var penWidth = StrokeWidth.medium
@@ -48,12 +51,21 @@ public struct ToolSettings: Codable, Equatable, Sendable {
 
     public mutating func select(_ newTool: DrawingTool) {
         guard newTool != tool else { return }
-        previousTool = tool
+        let toolBefore = toolBeforeExplaining ?? tool
+        toolBeforeExplaining = newTool == .explain ? tool : nil
+        if newTool != .explain, newTool != toolBefore {
+            previousTool = toolBefore
+        }
         tool = newTool
     }
 
     public mutating func selectPreviousTool() {
-        select(previousTool)
+        select(toolBeforeExplaining ?? previousTool)
+    }
+
+    /// Switches between the explain tool and the tool used before it.
+    public mutating func toggleExplain() {
+        select(tool == .explain ? toolBeforeExplaining ?? .pen : .explain)
     }
 
     /// Switches between the eraser and the tool used before it.

@@ -19,7 +19,7 @@ Lined is in early development and not available yet.
 - Shapes: draw a line, circle, ellipse, triangle, rectangle or other polygon and hold the pen at the end, and it becomes the clean shape. A line that is no shape, like a curve or a loop, is smoothed where it lies. Keep the pen down to resize and turn a shape, or tap it later with a finger to move it or drag its handles. Line ends cling lightly to shapes that are already there and to the horizontal and vertical, so shapes drawn in several strokes join cleanly.
 - Scribble to erase: scribble back and forth over writing with the pen to take it away. Undo brings the writing back with the scribble on it, and undo again removes the scribble.
 
-- Circle to explain: choose the sparkles tool, circle anything on the page, and a card beside it explains it. This is in testing and needs an access link to a [Lined backend](docs/backend.md).
+- Circle to explain: choose the sparkles tool or squeeze Apple Pencil Pro, circle anything on the page, and a card beside it explains it. This is in testing and needs an access link to a [Lined backend](docs/backend.md).
 
 ## Planned features
 

@@ -25,7 +25,7 @@ archive to any app, such as Files, Mail or a chat.
     and whether it became a shape, was smoothed or stayed as it was.
   - `eraser`: the places the eraser passed and how many strokes there were before and after.
   - `inkCompared`: the ink changed by anything but drawing, such as the eraser or the lasso.
-  - `undo`, `redo`, `tools`, `zoom` and `pencilTap`.
+  - `undo`, `redo`, `tools`, `zoom`, `pencilTap` and `pencilSqueeze`.
 - `pages/`: the ink of the pages in view as PencilKit data in page points, and as a picture.
 
 ## Reading a report

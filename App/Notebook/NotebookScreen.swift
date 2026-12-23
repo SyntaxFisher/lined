@@ -132,7 +132,12 @@ private struct NotebookEditor: View {
             },
             onEraseEnd: { toolBar.settings.finishErasing() },
             onCircle: { circled = $0 },
-            onPencilShortcut: toolBar.perform
+            onPencilShortcut: { shortcut in
+                toolBar.perform(shortcut)
+                if toolBar.settings.tool != .explain {
+                    circled = nil
+                }
+            }
         )
         .popover(item: $circled, attachmentAnchor: .rect(.rect(circled?.place ?? .zero)), arrowEdge: .top) { passage in
             ExplanationCard(passage: passage, session: session)

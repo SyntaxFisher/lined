@@ -3,9 +3,10 @@ import LinedLayout
 import LinedModel
 import Observation
 
-/// What a double tap on Apple Pencil asks the tools to do.
+/// What a double tap or a squeeze of Apple Pencil asks the tools to do.
 enum PencilShortcut {
     case toggleEraser
+    case toggleExplain
     case selectPreviousTool
     case toggleOptions
 }
@@ -50,6 +51,7 @@ final class ToolBarModel {
     func perform(_ shortcut: PencilShortcut) {
         switch shortcut {
         case .toggleEraser: settings.toggleEraser()
+        case .toggleExplain: settings.toggleExplain()
         case .selectPreviousTool: settings.selectPreviousTool()
         case .toggleOptions: isShowingOptions = settings.tool.hasOptions && !isShowingOptions
         }

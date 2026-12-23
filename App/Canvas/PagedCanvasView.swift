@@ -1531,11 +1531,38 @@ extension PagedCanvasView: PKCanvasViewDelegate {
 extension PagedCanvasView: UIPencilInteractionDelegate {
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
         DiagnosticsLog.shared?.record("pencilTap", ["preferredAction": UIPencilInteraction.preferredTapAction.rawValue])
-        switch UIPencilInteraction.preferredTapAction {
-        case .switchEraser: onPencilShortcut?(.toggleEraser)
-        case .switchPrevious: onPencilShortcut?(.selectPreviousTool)
-        case .showColorPalette, .showInkAttributes, .showContextualPalette: onPencilShortcut?(.toggleOptions)
-        default: break
+        if let shortcut = PencilShortcut(tap: UIPencilInteraction.preferredTapAction) {
+            onPencilShortcut?(shortcut)
+        }
+    }
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else { return }
+        DiagnosticsLog.shared?.record("pencilSqueeze", ["preferredAction": UIPencilInteraction.preferredSqueezeAction.rawValue])
+        if let shortcut = PencilShortcut(squeeze: UIPencilInteraction.preferredSqueezeAction) {
+            onPencilShortcut?(shortcut)
+        }
+    }
+}
+
+extension PencilShortcut {
+    /// What a double tap does, given what the user chose for it in the system settings.
+    init?(tap action: UIPencilPreferredAction) {
+        switch action {
+        case .switchEraser: self = .toggleEraser
+        case .switchPrevious: self = .selectPreviousTool
+        case .showColorPalette, .showInkAttributes, .showContextualPalette: self = .toggleOptions
+        default: return nil
+        }
+    }
+
+    /// What a squeeze does. The system's default, a palette of tools, stands for the AI here, because
+    /// the tool bar is always in view.
+    init?(squeeze action: UIPencilPreferredAction) {
+        if action == .showContextualPalette {
+            self = .toggleExplain
+        } else {
+            self.init(tap: action)
         }
     }
 }

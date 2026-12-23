@@ -52,6 +52,14 @@ struct ExplainTests {
         }
     }
 
+    @Test func aSqueezeSwitchesToTheAIUnlessTheUserChoseOtherwise() {
+        #expect(PencilShortcut(squeeze: .showContextualPalette) == .toggleExplain)
+        #expect(PencilShortcut(squeeze: .switchEraser) == .toggleEraser)
+        #expect(PencilShortcut(squeeze: .ignore) == nil)
+        #expect(PencilShortcut(squeeze: .runSystemShortcut) == nil)
+        #expect(PencilShortcut(tap: .showContextualPalette) == .toggleOptions)
+    }
+
     @Test func thePicturesShowThePassageLargeAndItsWholePage() async throws {
         let size = PageSize.a4(.portrait).cgSize
         let pictures = try #require(await PassagePictures.make(
