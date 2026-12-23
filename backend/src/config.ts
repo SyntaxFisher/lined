@@ -18,7 +18,7 @@ type Environment = Record<string, string | undefined>;
 
 export function readConfig(environment: Environment = process.env): Config {
   const port = numberFrom(environment, "LINED_PORT", 8787);
-  const model = environment.LINED_MODEL ?? "claude-opus-5-6";
+  const model = environment.LINED_MODEL ?? "claude-haiku-5-5";
   if (!prices.has(model)) {
     throw new Error(`LINED_MODEL is ${model}, whose price is not listed in src/pricing.ts.`);
   }

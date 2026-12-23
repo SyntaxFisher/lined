@@ -10,8 +10,8 @@ import { startFakeClaude, type Script } from "./fake-claude.ts";
 
 const picture = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString("base64");
 const passage = { region: picture, page: picture };
-/** 3000 tokens in at $4 and 200 out at $20 per million. */
-const costOfAnswer = 16_000;
+/** 3000 tokens in at $0.10 and 200 out at $0.50 per million. */
+const costOfAnswer = 400;
 
 async function start(t: TestContext, script: Script, { budget = 5, total = 20 } = {}) {
   const claude = await startFakeClaude(script);
@@ -21,7 +21,7 @@ async function start(t: TestContext, script: Script, { budget = 5, total = 20 } 
   const server = createApp({
     accounts,
     budget: new Budget(accounts, total * microdollars),
-    explainer: new ClaudeExplainer(new Anthropic({ apiKey: "test", baseURL: claude.url, maxRetries: 0 }), "claude-opus-5-6"),
+    explainer: new ClaudeExplainer(new Anthropic({ apiKey: "test", baseURL: claude.url, maxRetries: 0 }), "claude-haiku-5-5"),
     log: (entry) => logs.push(JSON.stringify(entry)),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -61,8 +61,7 @@ test("streams an explanation and charges the account for it", async (t) => {
   assert.equal(accounts.spent(account), costOfAnswer);
 
   const [request] = claude.requests;
-  assert.equal(request.model, "claude-opus-5-6");
-  assert.equal(request.fallbacks, "default");
+  assert.equal(request.model, "claude-haiku-5-5");
   assert.equal(request.messages[0].content.filter((block: any) => block.type === "image").length, 2);
 });
 
@@ -102,8 +101,8 @@ test("refuses what is not a passage", async (t) => {
 });
 
 test("stops before an account's budget is exceeded", async (t) => {
-  // One answer can cost up to $0.168, so $0.18 pays for the first but not for a second.
-  const { accounts, account, claude, explain, send } = await start(t, { text: ["x"] }, { budget: 0.18 });
+  // One answer can cost up to $0.0092, so $0.0095 pays for the first but not for a second.
+  const { accounts, account, claude, explain, send } = await start(t, { text: ["x"] }, { budget: 0.0095 });
   await (await explain()).text();
   const response = await explain();
   assert.equal(response.status, 402);
@@ -114,7 +113,7 @@ test("stops before an account's budget is exceeded", async (t) => {
 });
 
 test("stops before the budget of the server is exceeded", async (t) => {
-  const { claude, explain } = await start(t, { text: ["x"] }, { total: 0.1 });
+  const { claude, explain } = await start(t, { text: ["x"] }, { total: 0.005 });
   assert.equal((await explain()).status, 503);
   assert.equal(claude.requests.length, 0);
 });
@@ -148,7 +147,7 @@ test("charges for what an answer that broke off has used", async (t) => {
   const { accounts, account, explain } = await start(t, { text: ["half"], breaksOff: true });
   const received = events(await (await explain()).text());
   assert.equal(received.at(-1)!.data.error, "model_unavailable");
-  assert.ok(accounts.spent(account) >= 12_000);
+  assert.ok(accounts.spent(account) >= 300);
 });
 
 test("tells when the model declined or ran out of room", async (t) => {

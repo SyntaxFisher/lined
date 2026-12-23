@@ -19,7 +19,7 @@ export interface Explainer {
 }
 
 /** Room for the thinking and the answer, which is short. */
-const maxTokens = 6000;
+const maxTokens = 16_000;
 /** More than the instructions and two pictures ever take. */
 const maxInputTokens = 12_000;
 
@@ -45,14 +45,11 @@ export class ClaudeExplainer implements Explainer {
   }
 
   async explain(passage: Passage, onText: (text: string) => void, onCost: (cost: number) => void): Promise<Outcome> {
-    const stream = this.#client.beta.messages.stream({
+    const stream = this.#client.messages.stream({
       model: this.#model,
       max_tokens: maxTokens,
       thinking: { type: "adaptive" },
-      output_config: { effort: "low" },
-      // A request that the model declines is answered by the one the API recommends instead.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      output_config: { effort: "high" },
       system: instructions,
       messages: [{ role: "user", content: [picture(passage.region), picture(passage.page), { type: "text", text: "Explain what I circled." }] }],
     });
@@ -69,16 +66,12 @@ export class ClaudeExplainer implements Explainer {
   }
 }
 
-function picture(data: string): Anthropic.Beta.BetaImageBlockParam {
+function picture(data: string): Anthropic.ImageBlockParam {
   return { type: "image", source: { type: "base64", media_type: "image/jpeg", data } };
 }
 
-/** Each model that worked on the answer is charged at its own price. */
-function costOf(message: Anthropic.Beta.BetaMessage): number {
-  const runs = message.usage.iterations?.length ? message.usage.iterations : [{ ...message.usage, model: message.model }];
-  return runs.reduce((total, run) => {
-    // Nothing is cached on purpose. Tokens that are cached all the same are charged like others.
-    const input = run.input_tokens + (run.cache_creation_input_tokens ?? 0) + (run.cache_read_input_tokens ?? 0);
-    return total + cost("model" in run ? run.model : message.model, input, run.output_tokens);
-  }, 0);
+function costOf({ model, usage }: Anthropic.Message): number {
+  // Nothing is cached on purpose. Tokens that are cached all the same are charged like others.
+  const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  return cost(model, input, usage.output_tokens);
 }

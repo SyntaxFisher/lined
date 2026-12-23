@@ -9,8 +9,6 @@ export const prices = new Map<string, Price>([
   ["claude-opus-5-5", { input: 4, output: 20 }],
   ["claude-sonnet-5-6", { input: 2, output: 10 }],
   ["claude-haiku-5-5", { input: 0.1, output: 0.5 }],
-  // Not chosen here, but the API may answer with it when the chosen model declines.
-  ["claude-opus-4-8", { input: 5, output: 25 }],
 ]);
 
 /** What a model without a listed price is charged at, so that nothing is ever counted too low. */

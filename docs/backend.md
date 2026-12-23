@@ -27,8 +27,7 @@ the account is added, and keeps it in the keychain.
 
 A request is let through only if the account and the whole server can still pay for it at its most
 expensive. That amount is set aside until the real cost is known, so requests at the same time
-cannot overspend. Only an answer that a second model has to take over, because the first declined,
-can cost a little more. Costs come from the token counts of the API and the prices in
+cannot overspend. Costs come from the token counts of the API and the prices in
 `src/pricing.ts`, which have to be kept up to date by hand. An answer the app no longer waits for is
 read to its end, because only then is its cost known. Budgets start anew with each calendar month in UTC.
 
@@ -38,7 +37,7 @@ As a second limit, set a spend limit on the API key's workspace at the provider.
 
 Pictures and explanations pass through memory and are neither stored nor logged. The database holds
 sums per account and month. The log has a line per request with the account's number, the cost and
-the duration. The provider keeps requests under its own terms; for Claude Opus 5.6 that is 30 days.
+the duration. The provider keeps requests under its own terms, normally for up to 30 days.
 
 ## Development
 
@@ -59,7 +58,7 @@ the machine it runs on, which is enough for the simulator.
 | --- | --- | --- |
 | `LINED_HOST`, `LINED_PORT` | `127.0.0.1`, `8787` | Where the server listens |
 | `LINED_PUBLIC_URL` | the local address | The address in access links |
-| `LINED_MODEL` | `claude-opus-5-6` | The model; its price has to be listed |
+| `LINED_MODEL` | `claude-haiku-5-5` | The model; its price has to be listed |
 | `LINED_MONTHLY_BUDGET` | `20` | What all accounts together may spend per month, in dollars |
 | `STATE_DIRECTORY` | `state` | The folder of the database |
 
