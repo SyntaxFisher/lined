@@ -6,6 +6,8 @@ export interface Reply {
   text?: string[];
   /** Calls of the app's tools, after the text. */
   calls?: { name: string; input: object }[];
+  /** The summaries it writes, or else one for each page it is sent. */
+  summaries?: { page: number; text: string }[];
   /** Runs code before the text, which creates this file. */
   draws?: { type: string; data: Buffer };
   stopReason?: string;
@@ -54,6 +56,16 @@ export async function startFakeClaude(replies: Reply[], port = 0): Promise<FakeC
     if (reply.status) {
       response.writeHead(reply.status, { "content-type": "application/json", "x-should-retry": "false" });
       response.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "secret detail" } }));
+      return;
+    }
+    if (!body.stream) {
+      await new Promise((resolve) => setTimeout(resolve, reply.pace ?? 0));
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({
+        id: "msg_1", type: "message", role: "assistant", model: body.model, stop_sequence: null, stop_reason: reply.stopReason ?? "end_turn",
+        content: [{ type: "text", text: JSON.stringify({ summaries: reply.summaries ?? summariesFor(body) }) }],
+        usage: { input_tokens: 3000, output_tokens: 200, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      }));
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -113,6 +125,11 @@ export async function startFakeClaude(replies: Reply[], port = 0): Promise<FakeC
       server.close();
     },
   };
+}
+
+function summariesFor(body: any): { page: number; text: string }[] {
+  const labels = body.messages[0].content.map((block: any) => /^Page (\d+):$/.exec(block.text ?? "")?.[1]).filter(Boolean);
+  return labels.map((page: string) => ({ page: Number(page), text: `What page ${page} is about` }));
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {

@@ -7,4 +7,5 @@ nonisolated enum Preference {
     static let toolSettings = "toolSettings"
     static let toolBarEdge = "toolBarEdge"
     static let usesAI = "usesAI"
+    static let usesAIInBackground = "usesAIInBackground"
 }

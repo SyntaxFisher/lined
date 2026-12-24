@@ -7,6 +7,7 @@ import LinedModel
 ///       notebook.json            page list
 ///       view-state.json          reading position
 ///       drawings/<page-id>.drawing
+///       summaries/<page-id>.json   what the AI found on the page
 ///       sources/<source-id>.pdf
 ///       sources/<source-id>.json   what was found out about the PDF
 ///
@@ -58,6 +59,26 @@ public struct NotebookPackage: Equatable, Sendable {
         try FileManager.default.moveItem(at: url, to: destination)
     }
 
+    /// When the page's drawing was last written, or `nil` when it has none.
+    public func drawingModificationDate(for pageID: Page.ID) -> Date? {
+        // A new URL each time: one that is kept remembers the first answer.
+        try? drawingURL(for: pageID).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
+    // MARK: Summaries
+
+    public func readSummary(for pageID: Page.ID) -> PageSummary? {
+        try? VersionedJSON.read(PageSummaryFile.self, from: summaryURL(for: pageID)).summary
+    }
+
+    /// Fails when the notebook has been deleted meanwhile, instead of bringing back a part of it.
+    public func writeSummary(_ summary: PageSummary, for pageID: Page.ID) throws {
+        if !FileManager.default.itemExists(at: summariesDirectory) {
+            try FileManager.default.createDirectory(at: summariesDirectory, withIntermediateDirectories: false)
+        }
+        try VersionedJSON.write(PageSummaryFile(summary: summary), to: summaryURL(for: pageID))
+    }
+
     // MARK: PDF sources
 
     public func pdfSourceURL(_ id: PDFSource.ID) -> URL {
@@ -104,11 +125,14 @@ public struct NotebookPackage: Equatable, Sendable {
 
     // MARK: Housekeeping
 
-    /// Deletes drawings of pages and PDF sources that `document` no longer refers to.
+    /// Deletes drawings and summaries of pages and PDF sources that `document` no longer refers to.
     public func removeUnreferencedResources(keeping document: NotebookDocument) throws {
         let pageIDs = Set(document.pages.map(\.id.rawValue))
         let sourceIDs = Set(document.referencedPDFSources.map(\.rawValue))
         try removeFiles(in: drawingsDirectory, withExtension: "drawing", keeping: pageIDs)
+        if FileManager.default.itemExists(at: summariesDirectory) {
+            try removeFiles(in: summariesDirectory, withExtension: "json", keeping: pageIDs)
+        }
         try removeFiles(in: sourcesDirectory, withExtension: "pdf", keeping: sourceIDs)
         try removeFiles(in: sourcesDirectory, withExtension: "json", keeping: sourceIDs)
     }
@@ -133,10 +157,15 @@ public struct NotebookPackage: Equatable, Sendable {
     private var documentURL: URL { url.appending(path: "notebook.json", directoryHint: .notDirectory) }
     private var viewStateURL: URL { url.appending(path: "view-state.json", directoryHint: .notDirectory) }
     private var drawingsDirectory: URL { url.appending(path: "drawings", directoryHint: .isDirectory) }
+    private var summariesDirectory: URL { url.appending(path: "summaries", directoryHint: .isDirectory) }
     private var sourcesDirectory: URL { url.appending(path: "sources", directoryHint: .isDirectory) }
 
     private func pdfSourceInfoURL(_ id: PDFSource.ID) -> URL {
         sourcesDirectory.appending(path: "\(id).json", directoryHint: .notDirectory)
+    }
+
+    private func summaryURL(for pageID: Page.ID) -> URL {
+        summariesDirectory.appending(path: "\(pageID).json", directoryHint: .notDirectory)
     }
 
     private func drawingURL(for pageID: Page.ID) -> URL {
@@ -149,6 +178,13 @@ private struct NotebookFile: VersionedFile {
 
     var formatVersion = NotebookFile.currentFormatVersion
     var pages: [Page]
+}
+
+private struct PageSummaryFile: VersionedFile {
+    static let currentFormatVersion = 1
+
+    var formatVersion = PageSummaryFile.currentFormatVersion
+    var summary: PageSummary
 }
 
 private struct PDFSourceFile: VersionedFile {

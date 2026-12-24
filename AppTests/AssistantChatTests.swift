@@ -29,7 +29,7 @@ struct AssistantChatTests {
                 continuation.finish(throwing: isLast ? failure : nil)
             }
         } start: {
-            AssistantConversation(notebookTitle: "Analysis", pageCount: 9, region: Data(), page: AssistantPage(page: 7, picture: Data()))
+            AssistantConversation(notebookTitle: "Analysis", pageCount: 9, summaries: [], region: Data(), page: AssistantPage(page: 7, picture: Data()))
         } lookUp: { call in
             requests.append(call.request)
             return AssistantCallResult(call: call)

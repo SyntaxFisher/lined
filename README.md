@@ -19,7 +19,7 @@ Lined is in early development and not available yet.
 - Shapes: draw a line, circle, ellipse, triangle, rectangle or other polygon and hold the pen at the end, and it becomes the clean shape. A line that is no shape, like a curve or a loop, is smoothed where it lies. Keep the pen down to resize and turn a shape, or tap it later with a finger to move it or drag its handles. Line ends cling lightly to shapes that are already there and to the horizontal and vertical, so shapes drawn in several strokes join cleanly.
 - Scribble to erase: scribble back and forth over writing with the pen to take it away. Undo brings the writing back with the scribble on it, and undo again removes the scribble.
 
-- Circle to explain: choose the sparkles tool or squeeze Apple Pencil Pro, circle anything on the page, and a card beside it explains it and answers your questions. The AI looks at other pages of the notebook by itself, searches the text of PDFs, calculates and draws diagrams. This is in testing and needs an access link to a [Lined backend](docs/backend.md).
+- Circle to explain: choose the sparkles tool or squeeze Apple Pencil Pro, circle anything on the page, and a card beside it explains it and answers your questions. The AI looks at other pages of the notebook by itself, searches the text of PDFs, calculates and draws diagrams. If you allow it, the AI reads your notebooks ahead of time in the background, so that it knows which page explains what, handwriting included. This is in testing and needs an access link to a [Lined backend](docs/backend.md).
 
 ## Planned features
 
@@ -30,11 +30,11 @@ Lined is in early development and not available yet.
 ## Requirements
 
 - An iPad with Apple Pencil.
-- For the AI, access to a Lined backend. Everything else works without it and offline. Lined asks whether you want the AI, and without it nothing in the app offers it.
+- For the AI, access to a Lined backend. Everything else works without it and offline. Lined asks whether you want the AI, and without it nothing in the app offers it. Whether it may also work in the background is a choice of its own.
 
 ## Privacy
 
-Your notebooks stay on your iPad. Only when you ask the AI, pictures of what you circled, of its page and of other pages of that notebook the AI needs go through the backend, which stores none of them, to Claude by Anthropic, which may keep them for up to 30 days.
+Your notebooks are stored on your iPad. When you ask the AI, pictures of what you circled, of its page and of other pages of that notebook the AI needs go through the backend, which stores none of them, to Claude by Anthropic, which may keep them for up to 30 days. If you let the AI work in the background, every page of all your notebooks goes the same way once, and again after you change it. Otherwise nothing is sent until you ask.
 
 ## Development
 

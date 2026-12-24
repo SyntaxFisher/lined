@@ -135,6 +135,9 @@ struct NotebookPackageTests {
         let package = try store.createPackage(for: Notebook.ID(), document: document, pdfSources: [source: original])
         try package.writeDrawing(Data([1]), for: pdfPage.id)
         try package.writeDrawing(Data([2]), for: paperPage.id)
+        let summary = PageSummary(text: "Limits", readAt: .now, includesInk: true)
+        try package.writeSummary(summary, for: pdfPage.id)
+        try package.writeSummary(summary, for: paperPage.id)
         #expect(package.readIsBlackAndWhite(source) == nil)
         try package.writeIsBlackAndWhite(true, for: source)
         #expect(package.readIsBlackAndWhite(source) == true)
@@ -145,6 +148,7 @@ struct NotebookPackageTests {
 
         #expect(try package.readDrawing(for: pdfPage.id) == nil)
         #expect(try package.readDrawing(for: paperPage.id) == Data([2]))
+        #expect(package.readSummary(for: pdfPage.id) == nil && package.readSummary(for: paperPage.id)?.text == "Limits")
         #expect(!FileManager.default.itemExists(at: package.pdfSourceURL(source)))
         #expect(package.readIsBlackAndWhite(source) == nil)
     }

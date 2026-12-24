@@ -31,8 +31,9 @@ The app target is split by feature:
 - `App/Tools` is the floating tool bar with the options of each tool.
 - `App/Covers` renders and caches the cover pictures of the library.
 - `App/Export` writes pages as a PDF.
-- `App/Assistant` answers questions about circled passages and holds the access to the backend.
-- `App/Settings` greets new readers and holds the settings. Both ask whether the reader wants the AI.
+- `App/Assistant` answers questions about circled passages, reads the notebooks in the background and holds the access to the backend.
+- `App/Settings` greets new readers and holds the settings. Both ask whether the reader wants the AI,
+  and whether it may work in the background.
 
 ## Document model
 
@@ -281,6 +282,24 @@ notes in it are valid only after what they followed. What was left unanswered is
 `AssistantModel` keeps whether the reader wants the AI and the access link, which is in the keychain
 of the device. Without a yes there is no explain tool, a squeeze shows the options of the tool in use,
 and no request can be made. Without an access link, the card asks for it and says what is sent where.
+
+## Reading in the background
+
+The AI can only look for a page if it knows that there is one. If the reader allows it, `BackgroundReader`
+therefore has every page summarized before anybody asks, and `NotebookLookup` sends the summaries of
+the open notebook along at the start of each conversation, those closest to the passage if there are
+very many. The search of the AI covers them too, which is how it finds handwriting.
+
+- What is left to read follows from the files alone: a page is read when it has no summary or its ink
+  is newer. Paper without ink is skipped. The reader works while the app is open and goes on where it
+  was after an interruption.
+- It takes the notebook that changed last first, eight pages at a time, and waits until a page has not
+  been written on for a minute.
+- A page the AI refuses gets an empty summary, so that it is not sent again until it changes. After
+  other failures the reader pauses, longer each time.
+- It leaves networks in Low Data Mode alone, and the backend puts answers first.
+
+Switching it off stops the reading. Summaries that exist stay and are still used, though they grow old.
 
 ## Undo
 

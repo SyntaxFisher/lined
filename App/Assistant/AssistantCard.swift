@@ -17,7 +17,7 @@ struct AssistantCard: View {
             if assistant.connection == nil {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Connect the AI").font(.headline)
-                    Text(AssistantConnectForm.privacyNote).font(.subheadline)
+                    AssistantPrivacyNote().font(.subheadline)
                     AssistantConnectForm()
                 }
                 .padding(16)

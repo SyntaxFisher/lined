@@ -24,6 +24,10 @@ actor NotebookFiles {
         try package.removeUnreferencedResources(keeping: document)
     }
 
+    func summaries(of document: NotebookDocument) -> [Page.ID: String] {
+        package.summaries(of: document)
+    }
+
     func readViewState() -> NotebookViewState {
         package.readViewState()
     }

@@ -11,6 +11,7 @@ Library/
       notebook.json                 ordered pages: size and background
       view-state.json               where the reader left off
       drawings/<page-id>.drawing    ink of one page (PencilKit data)
+      summaries/<page-id>.json        what the AI found on one page, if it reads in the background
       sources/<source-id>.pdf       imported PDF files, unmodified
       sources/<source-id>.json      whether the PDF is black and white; found out again if missing
 ```
@@ -50,6 +51,15 @@ Cover pictures are derived data and live in the caches directory.
   ]
 }
 ```
+
+`summaries/<page-id>.json` holds the summary, when the page was as the AI saw it and whether it had
+ink then:
+
+```json
+{ "formatVersion": 1, "summary": { "text": "Definition 2.3: limit of a sequence", "readAt": "…", "includesInk": true } }
+```
+
+A page is read again when its drawing is newer than that. The file can be deleted at any time.
 
 Timestamps are ISO 8601 with fractional seconds. Identifiers are UUIDs. An item in the library root
 has no `parentID` or `folderID`, and a page without ink has no drawing file.

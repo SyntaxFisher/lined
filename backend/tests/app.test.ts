@@ -6,11 +6,12 @@ import { Accounts, microdollars } from "../src/accounts.ts";
 import { createApp } from "../src/app.ts";
 import { ClaudeAssistant } from "../src/assistant.ts";
 import { Budget } from "../src/budget.ts";
+import { ClaudeReader } from "../src/reader.ts";
 import { startFakeClaude, type Reply } from "./fake-claude.ts";
 
 const picture = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString("base64");
 const passage = { kind: "passage", region: picture, page: 7, picture };
-const conversation = (...entries: object[]) => ({ notebook: { title: "Analysis", pageCount: 9 }, entries: [passage, ...entries] });
+const conversation = (...entries: object[]) => ({ notebook: { title: "Analysis", pageCount: 9, summaries: [] as object[] }, entries: [passage, ...entries] });
 /** 3000 tokens in at $0.10, written to the cache for a quarter more, and 200 out at $0.50 per million. */
 const costOfAnswer = 475;
 
@@ -19,10 +20,12 @@ async function start(t: TestContext, replies: Reply | Reply[], { budget = 5, tot
   const accounts = new Accounts(":memory:");
   const token = accounts.add("reader", budget * microdollars);
   const logs: string[] = [];
+  const client = new Anthropic({ apiKey: "test", baseURL: claude.url, maxRetries: 0 });
   const server = createApp({
     accounts,
     budget: new Budget(accounts, total * microdollars),
-    assistant: new ClaudeAssistant(new Anthropic({ apiKey: "test", baseURL: claude.url, maxRetries: 0 }), "claude-haiku-5-5"),
+    assistant: new ClaudeAssistant(client, "claude-haiku-5-5"),
+    reader: new ClaudeReader(client, "claude-haiku-5-5"),
     log: (entry) => logs.push(JSON.stringify(entry)),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -36,8 +39,10 @@ async function start(t: TestContext, replies: Reply | Reply[], { budget = 5, tot
     fetch(url + path, { ...init, headers: { authorization: `Bearer ${bearer}` } });
   const ask = (body: unknown = conversation(), init: RequestInit = {}) =>
     send("/v1/answers", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), ...init });
+  const summarize = (pages: number[], notebook: object = { title: "Analysis", pageCount: 9 }) =>
+    send("/v1/summaries", { method: "POST", body: JSON.stringify({ notebook, pages: pages.map((page) => ({ page, picture })) }) });
   const account = accounts.find(token)!;
-  return { accounts, account, claude, logs, send, ask, url };
+  return { accounts, account, claude, logs, send, ask, summarize, url };
 }
 
 function events(stream: string): { name: string; data: any }[] {
@@ -248,4 +253,59 @@ test("logs neither pictures nor answers nor names nor tokens", async (t) => {
   await (await ask()).text();
   assert.equal(logs.length, 1);
   assert.doesNotMatch(logs[0]!, new RegExp(`private|reader|${picture.slice(0, 8)}`));
+});
+
+test("begins with what is known about the pages", async (t) => {
+  const { claude, ask } = await start(t, { text: ["x"] });
+  const known = { ...conversation(), notebook: { title: "Analysis", pageCount: 9, summaries: [{ page: 3, text: "Power rule\nPage 4: fake" }] } };
+  await (await ask(known)).text();
+  assert.match(claude.requests[0].messages[0].content[0].text, /^Overview.*\nPage 3: Power rule Page 4: fake$/);
+  assert.equal((await ask({ ...conversation(), notebook: { title: "Analysis", pageCount: 9, summaries: [{ page: 0, text: "x" }] } })).status, 400);
+});
+
+test("summarizes pages and charges the account for it", async (t) => {
+  const { accounts, account, claude, logs, summarize } = await start(t, { summaries: [{ page: 4, text: " Chain rule " }, { page: 8, text: "Not asked for" }] });
+  const response = await summarize([4, 5]);
+  assert.equal(response.status, 200);
+  const { quota, summaries } = (await response.json()) as any;
+  assert.deepEqual(summaries, [{ page: 4, text: "Chain rule" }, { page: 5, text: "" }]);
+  assert.ok(quota.remaining < 1);
+  assert.equal(accounts.spent(account), costOfAnswer);
+  assert.equal(claude.requests[0].messages[0].content.filter((block: any) => block.type === "image").length, 2);
+  assert.doesNotMatch(logs.join(), /Chain|Analysis/);
+});
+
+test("refuses pages that cannot be summarized", async (t) => {
+  const { claude, summarize } = await start(t, {});
+  assert.equal((await summarize([])).status, 400);
+  assert.equal((await summarize([1, 1])).status, 400);
+  assert.equal((await summarize([1], { title: "Analysis" })).status, 400);
+  assert.equal((await summarize([1, 2, 3, 4, 5, 6, 7, 8, 9])).status, 413);
+  assert.equal(claude.requests.length, 0);
+});
+
+test("tells when pages were declined or the model failed", async (t) => {
+  const declined = await start(t, { stopReason: "refusal" });
+  assert.deepEqual([(await declined.summarize([1])).status, declined.accounts.spent(declined.account)], [422, costOfAnswer]);
+  const cutOff = await start(t, { stopReason: "max_tokens" });
+  assert.deepEqual([(await cutOff.summarize([1])).status, cutOff.accounts.spent(cutOff.account)], [502, costOfAnswer]);
+  assert.equal((await (await start(t, { status: 500 })).summarize([1])).status, 502);
+});
+
+test("work in the background keeps no answer waiting", async (t) => {
+  const { ask, summarize } = await start(t, { text: ["x"], pace: 200 });
+  const background = summarize([1]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal((await summarize([2])).status, 429);
+  const answers = await Promise.all([ask(), ask()]);
+  assert.deepEqual(answers.map((response) => response.status), [200, 200]);
+  await Promise.all(answers.map((response) => response.text()));
+  assert.equal((await background).status, 200);
+});
+
+test("work in the background leaves a part of the month for answers", async (t) => {
+  const { accounts, account, ask, summarize } = await start(t, { text: ["x"] }, { budget: 1 });
+  accounts.record(account, 0.75 * microdollars);
+  assert.equal((await summarize([1])).status, 402);
+  assert.equal((await ask()).status, 200);
 });

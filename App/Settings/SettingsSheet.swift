@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// The settings of the app: whether it uses the AI, and the access to it.
+/// The settings of the app: whether it uses the AI, also in the background, and the access to it.
 struct SettingsSheet: View {
     @Environment(AssistantModel.self) private var assistant
+    @Environment(BackgroundReader.self) private var reader
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        @Bindable var assistant = assistant
+
         NavigationStack {
             Form {
                 Section {
@@ -14,6 +17,17 @@ struct SettingsSheet: View {
                     Text("Without the AI, Lined hides everything that belongs to it and sends nothing.")
                 }
                 if assistant.isWanted == true {
+                    Section {
+                        Toggle("Use AI in the Background", isOn: $assistant.worksInBackground)
+                        if assistant.backgroundConnection != nil {
+                            LabeledContent("Your notebooks", value: progress)
+                        }
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("**On:** The AI reads all your notebooks ahead of time and notes what is on each page, your handwriting included. When you ask something, it already knows, say, that the rule for the exercise on page 38 is on page 9. Each page is sent once, and again after you change it. A hundred pages use about as much of your month as twenty questions.")
+                            Text("**Off:** Pages are sent only when you ask. The AI then sees the page you circled on and has to look for others itself. That can take longer, and it can miss what you wrote by hand elsewhere.")
+                        }
+                    }
                     access
                 }
             }
@@ -24,6 +38,15 @@ struct SettingsSheet: View {
                     Button("Done", role: .confirm) { dismiss() }
                 }
             }
+        }
+    }
+
+    private var progress: String {
+        switch reader.failure {
+        case .quotaExceeded: "Paused to leave enough for your questions"
+        case .offline: "Waiting for a connection"
+        case .some: "Paused, trying again later"
+        case nil: reader.pagesLeft > 0 ? "Reading, \(reader.pagesLeft) \(reader.pagesLeft == 1 ? "page" : "pages") left" : "Up to date"
         }
     }
 
@@ -41,7 +64,7 @@ struct SettingsSheet: View {
         } header: {
             Text("Access")
         } footer: {
-            Text(AssistantConnectForm.privacyNote)
+            AssistantPrivacyNote()
         }
         .task { await assistant.refreshQuota() }
     }

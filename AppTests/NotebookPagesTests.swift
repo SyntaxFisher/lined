@@ -79,7 +79,7 @@ final class NotebookPagesTests {
         #expect(await session.lookUp(AssistantCall(id: "a", request: .search("slide 2")))
             == AssistantCallResult(call: AssistantCall(id: "a", request: .unknown), text: """
             Page 3: Slide 2
-            Handwritten pages, which are not searched: 1.
+            Handwritten pages without a summary, which are not searched: 1.
             """))
     }
 

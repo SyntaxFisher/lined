@@ -51,7 +51,7 @@ struct AssistantClientTests {
     }
 
     private let conversation = AssistantConversation(
-        notebookTitle: "Analysis", pageCount: 9, region: Data([1]), page: AssistantPage(page: 7, picture: Data([2]))
+        notebookTitle: "Analysis", pageCount: 9, summaries: [], region: Data([1]), page: AssistantPage(page: 7, picture: Data([2]))
     )
     private let quota = #"{"remaining":0.75,"resetsAt":"2027-01-01T00:00:00Z"}"#
 
@@ -92,6 +92,18 @@ struct AssistantClientTests {
 
     @Test func readsTheQuota() async throws {
         #expect(try await client(.init(body: #"{"quota":\#(quota)}"#)).quota().remaining == 0.75)
+    }
+
+    @Test func readsSummariesButNotOverNetworksToBeSpared() async throws {
+        let body = #"{"quota":\#(quota),"summaries":[{"page":3,"text":"Limits"},{"page":4,"text":""}]}"#
+        let excerpt = AssistantExcerpt(notebookTitle: "Analysis", pageCount: 9, pages: [AssistantPage(page: 3, picture: Data([1]))])
+        let summaries = try await client(.init(body: body)).summaries(of: excerpt)
+        #expect(summaries == [AssistantPageSummary(page: 3, text: "Limits"), AssistantPageSummary(page: 4, text: "")])
+        let request = StubProtocol.requests.withLock { $0[host] }
+        #expect(request?.url?.path() == "/v1/summaries" && request?.allowsConstrainedNetworkAccess == false)
+        await #expect(throws: AssistantError.declined) {
+            try await client(.init(status: 422, body: #"{"error":"declined"}"#)).summaries(of: excerpt)
+        }
     }
 
     @Test(arguments: [

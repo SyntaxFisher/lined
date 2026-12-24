@@ -12,6 +12,11 @@ final class AssistantModel {
         didSet { defaults.set(isWanted, forKey: Preference.usesAI) }
     }
 
+    /// Whether the AI may also work when nobody has asked it anything, which sends it all notebooks.
+    var worksInBackground: Bool {
+        didSet { defaults.set(worksInBackground, forKey: Preference.usesAIInBackground) }
+    }
+
     private(set) var connection: BackendConnection?
     private(set) var quota: Quota?
 
@@ -22,11 +27,17 @@ final class AssistantModel {
         self.keychain = keychain
         self.defaults = defaults
         isWanted = defaults.object(forKey: Preference.usesAI) as? Bool
+        worksInBackground = defaults.bool(forKey: Preference.usesAIInBackground)
         connection = keychain.read().flatMap(BackendConnection.init)
     }
 
     var client: AssistantClient? {
         isWanted == true ? connection.map { AssistantClient(connection: $0) } : nil
+    }
+
+    /// The connection for work in the background, if the reader allows any.
+    var backgroundConnection: BackendConnection? {
+        isWanted == true && worksInBackground ? connection : nil
     }
 
     /// Connects to the backend of an access link once it has answered.

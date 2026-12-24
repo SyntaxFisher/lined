@@ -10,6 +10,7 @@ final class AppEnvironment {
     let covers: CoverStore
     let pageClipboard = PageClipboard()
     let assistant = AssistantModel()
+    let backgroundReader: BackgroundReader
     private let packages: NotebookPackageStore
 
     convenience init() throws {
@@ -30,6 +31,7 @@ final class AppEnvironment {
             index: index,
             packages: packages
         )
+        backgroundReader = BackgroundReader(library: library, packages: packages)
         let notebooks = Set(library.library.notebooks.map(\.id))
         Task { [covers] in await covers.removeCovers(keeping: notebooks) }
     }

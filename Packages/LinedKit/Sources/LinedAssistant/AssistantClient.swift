@@ -50,6 +50,21 @@ public struct AssistantClient: Sendable {
         }
     }
 
+    /// Says what each page is about, for later answers. Nobody waits for it, so it leaves networks alone
+    /// that are to be used sparingly, and the backend puts answers first.
+    public func summaries(of excerpt: AssistantExcerpt) async throws -> [AssistantPageSummary] {
+        try await Self.translatingErrors {
+            var request = connection.request("v1/summaries")
+            request.httpMethod = "POST"
+            request.timeoutInterval = 120
+            request.allowsConstrainedNetworkAccess = false
+            request.httpBody = try JSONEncoder().encode(excerpt)
+            let (data, response) = try await session.data(for: request)
+            guard Self.status(of: response) == 200 else { throw Self.error(status: Self.status(of: response), body: data) }
+            return try Self.decoder.decode(SummariesResponse.self, from: data).summaries
+        }
+    }
+
     /// Asks for the next answer. The events end with `finished` or an `AssistantError`.
     public func answer(to conversation: AssistantConversation) -> AsyncThrowingStream<Event, any Error> {
         AsyncThrowingStream { continuation in
@@ -103,6 +118,7 @@ public struct AssistantClient: Sendable {
     }
 
     private struct AccountResponse: Decodable { let quota: Quota }
+    private struct SummariesResponse: Decodable { let summaries: [AssistantPageSummary] }
     private struct TextEvent: Decodable { let text: String }
     private struct PictureEvent: Decodable { let data: Data }
     private struct ErrorResponse: Decodable { let error: String }

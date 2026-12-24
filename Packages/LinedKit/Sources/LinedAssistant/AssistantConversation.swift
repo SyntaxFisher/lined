@@ -84,6 +84,7 @@ public struct AssistantConversation: Encodable, Equatable, Sendable {
     struct Notebook: Encodable, Equatable, Sendable {
         let title: String
         let pageCount: Int
+        let summaries: [AssistantPageSummary]
     }
 
     let notebook: Notebook
@@ -91,10 +92,11 @@ public struct AssistantConversation: Encodable, Equatable, Sendable {
     private(set) var entries: [Entry]
 
     /// - Parameters:
+    ///   - summaries: What is known about the pages of the notebook.
     ///   - region: What was circled, as a JPEG.
     ///   - page: The page it is on.
-    public init(notebookTitle: String, pageCount: Int, region: Data, page: AssistantPage) {
-        notebook = Notebook(title: notebookTitle, pageCount: pageCount)
+    public init(notebookTitle: String, pageCount: Int, summaries: [AssistantPageSummary], region: Data, page: AssistantPage) {
+        notebook = Notebook(title: notebookTitle, pageCount: pageCount, summaries: summaries)
         entries = [.passage(region: region, page)]
     }
 

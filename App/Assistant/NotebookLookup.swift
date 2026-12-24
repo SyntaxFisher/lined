@@ -7,6 +7,8 @@ extension NotebookSession {
     private enum Limits {
         static let pagesAtOnce = 4
         static let matches = 12
+        /// Enough for nearly every notebook, and few enough to stay cheap.
+        static let summaries = 400
     }
 
     func conversation(about passage: CircledPassage, notebookTitle: String) async -> AssistantConversation? {
@@ -17,7 +19,19 @@ extension NotebookSession {
                   background: backgroundRenderer(for: pages[index], appearance: .light), drawing: await drawing(of: passage.pageID)
               )
         else { return nil }
-        return AssistantConversation(notebookTitle: notebookTitle, pageCount: pages.count, region: region, page: page)
+        return AssistantConversation(
+            notebookTitle: notebookTitle, pageCount: pages.count, summaries: await summaries(around: index), region: region, page: page
+        )
+    }
+
+    /// What is known about the pages, or about those closest to the given one in a very long notebook.
+    private func summaries(around index: Int) async -> [AssistantPageSummary] {
+        let texts = await summaries()
+        return zip(1..., pages)
+            .compactMap { number, page in texts[page.id].map { AssistantPageSummary(page: number, text: $0) } }
+            .sorted { abs($0.page - 1 - index) < abs($1.page - 1 - index) }
+            .prefix(Limits.summaries)
+            .sorted { $0.page < $1.page }
     }
 
     func lookUp(_ call: AssistantCall) async -> AssistantCallResult {
@@ -53,26 +67,36 @@ extension NotebookSession {
         // The pages may change while the search runs, so it keeps to those of its start.
         let pages = pages
         var numbers: [PDFSource.ID: [Int: [Int]]] = [:]
-        var withoutPrint: [Int] = []
+        var unsearched: [Int] = []
+        let summaries = await summaries()
         for (number, page) in zip(1..., pages) {
             if case .pdf(let source, let pageIndex) = page.background {
                 numbers[source, default: [:]][pageIndex, default: []].append(number)
-            } else {
-                withoutPrint.append(number)
+            } else if summaries[page.id] == nil {
+                unsearched.append(number)
             }
         }
         var lines: [String] = []
+        var printed: Set<Int> = []
         for (source, places) in numbers {
             for match in await pdfSources[source]?.pages(containing: query) ?? [] {
-                lines += (places[match.pageIndex] ?? []).map { "Page \($0): \(match.excerpt)" }
+                for number in places[match.pageIndex] ?? [] {
+                    lines.append("Page \(number): \(match.excerpt)")
+                    printed.insert(number)
+                }
             }
         }
-        var answer = lines.isEmpty ? ["No printed text matches."] : Array(lines.prefix(Limits.matches))
+        let words = query.split(whereSeparator: \.isWhitespace)
+        for (number, page) in zip(1..., pages) where !printed.contains(number) {
+            guard let summary = summaries[page.id], !words.isEmpty, words.allSatisfy(summary.localizedStandardContains) else { continue }
+            lines.append("Page \(number), from its summary: \(summary)")
+        }
+        var answer = lines.isEmpty ? ["Nothing matches."] : Array(lines.prefix(Limits.matches))
         if lines.count > Limits.matches {
             answer.append("\(lines.count - Limits.matches) more pages match. Search for something narrower to see them.")
         }
-        if !withoutPrint.isEmpty {
-            answer.append("Handwritten pages, which are not searched: \(PageRanges.description(of: withoutPrint)).")
+        if !unsearched.isEmpty {
+            answer.append("Handwritten pages without a summary, which are not searched: \(PageRanges.description(of: unsearched)).")
         }
         return answer.joined(separator: "\n")
     }

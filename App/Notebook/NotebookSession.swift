@@ -290,6 +290,11 @@ final class NotebookSession: NotebookHistory {
         canvas?.reportPendingInk()
     }
 
+    /// What the AI found on the pages when it read them in the background.
+    func summaries() async -> [Page.ID: String] {
+        await files.summaries(of: document)
+    }
+
     /// The ink of a page, in page points.
     func drawing(of pageID: Page.ID) async -> PKDrawing {
         await ink.drawing(for: pageID)

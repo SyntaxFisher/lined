@@ -1,10 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-
-/** A page of the notebook as the app draws it, as a JPEG in base64. Pages count from 1. */
-export interface PagePicture {
-  page: number;
-  picture: string;
-}
+import { InvalidRequest, jpeg, list, pageNumber, pagePicture, type PagePicture, record, RequestTooLong, text } from "./input.ts";
 
 export type Entry =
   /** What the reader circled, large, and the page it is on. */
@@ -17,27 +12,38 @@ export type Entry =
 
 /** Everything said so far. The app keeps it and sends it along each time; the server remembers nothing. */
 export interface Conversation {
-  notebook: { title: string; pageCount: number };
+  notebook: {
+    title: string;
+    pageCount: number;
+    /** What the pages are about, as far as they were read before. */
+    summaries: { page: number; text: string }[];
+  };
   /** The sandbox the model has calculated in, so that it finds its files again. */
   container: string | undefined;
   entries: Entry[];
 }
 
-const limits = { entries: 200, pictures: 40, title: 300, question: 8_000, result: 20_000 };
-
-/** What the app sent is no conversation. */
-export class InvalidConversation extends Error {}
-/** The conversation has grown beyond what is worth sending. */
-export class ConversationTooLong extends Error {}
+const limits = { entries: 200, pictures: 40, title: 300, question: 8_000, result: 20_000, summaries: 1_000, summary: 600 };
 
 export function parseConversation(body: unknown): Conversation {
   const { notebook, container, entries } = record(body);
-  const { title, pageCount } = record(notebook);
+  const { title, pageCount, summaries } = record(notebook);
   const parsed = list(entries).map(parseEntry);
-  if (parsed[0]?.kind !== "passage" || parsed.at(-1)!.kind === "answer") throw new InvalidConversation();
-  if (parsed.length > limits.entries || pictureCount(parsed) > limits.pictures) throw new ConversationTooLong();
-  if (container !== undefined && !(typeof container === "string" && /^[\w-]{1,100}$/.test(container))) throw new InvalidConversation();
-  return { notebook: { title: text(title).slice(0, limits.title), pageCount: pageNumber(pageCount) }, container, entries: parsed };
+  if (parsed[0]?.kind !== "passage" || parsed.at(-1)!.kind === "answer") throw new InvalidRequest();
+  if (parsed.length > limits.entries || pictureCount(parsed) > limits.pictures) throw new RequestTooLong();
+  if (container !== undefined && !(typeof container === "string" && /^[\w-]{1,100}$/.test(container))) throw new InvalidRequest();
+  return {
+    notebook: {
+      title: text(title).slice(0, limits.title),
+      pageCount: pageNumber(pageCount),
+      summaries: list(summaries).slice(0, limits.summaries).map((value) => {
+        const summary = record(value);
+        return { page: pageNumber(summary.page), text: text(summary.text).slice(0, limits.summary) };
+      }),
+    },
+    container,
+    entries: parsed,
+  };
 }
 
 function parseEntry(value: unknown): Entry {
@@ -47,7 +53,7 @@ function parseEntry(value: unknown): Entry {
       return { kind: "passage", region: jpeg(entry.region), ...pagePicture(entry) };
     case "question": {
       const question = text(entry.text);
-      if (!question.trim() || question.length > limits.question) throw new InvalidConversation();
+      if (!question.trim() || question.length > limits.question) throw new InvalidRequest();
       return { kind: "question", text: question };
     }
     case "answer":
@@ -61,7 +67,7 @@ function parseEntry(value: unknown): Entry {
         }),
       };
     default:
-      throw new InvalidConversation();
+      throw new InvalidRequest();
   }
 }
 
@@ -72,10 +78,10 @@ function answerContent(value: unknown): Anthropic.ContentBlockParam[] {
   try {
     content = JSON.parse(text(value));
   } catch {
-    throw new InvalidConversation();
+    throw new InvalidRequest();
   }
   const blocks = list(content);
-  if (blocks.length === 0 || !blocks.every((block) => answerBlock.test(String(record(block).type)))) throw new InvalidConversation();
+  if (blocks.length === 0 || !blocks.every((block) => answerBlock.test(String(record(block).type)))) throw new InvalidRequest();
   return blocks as Anthropic.ContentBlockParam[];
 }
 
@@ -87,6 +93,7 @@ export function messages({ notebook, entries }: Conversation): Anthropic.Message
         return {
           role: "user",
           content: [
+            ...overview(notebook),
             {
               type: "text",
               text: `Notebook: ${JSON.stringify(notebook.title)}, ${notebook.pageCount} pages. The student is on page ${entry.page}. What they circled:`,
@@ -113,8 +120,17 @@ export function messages({ notebook, entries }: Conversation): Anthropic.Message
   });
 }
 
+function overview({ summaries }: Conversation["notebook"]): Anthropic.TextBlockParam[] {
+  if (summaries.length === 0) return [];
+  const lines = summaries.map(({ page, text }) => `Page ${page}: ${text.replaceAll(/\s+/g, " ")}`);
+  return [{ type: "text", text: `Overview of the notebook, from summaries made earlier:\n${lines.join("\n")}` }];
+}
+
+/** More than a picture of a page takes. */
+export const tokensPerPicture = 5_000;
+
 /** More tokens than the conversation takes. */
-export function highestTokenCount({ entries }: Conversation): number {
+export function highestTokenCount({ notebook, entries }: Conversation): number {
   const characters = entries.reduce((total, entry) => {
     switch (entry.kind) {
       case "passage": return total;
@@ -122,8 +138,8 @@ export function highestTokenCount({ entries }: Conversation): number {
       case "answer": return total + JSON.stringify(entry.content).length;
       case "results": return total + entry.results.reduce((sum, result) => sum + result.text.length, 0);
     }
-  }, 0);
-  return characters + pictureCount(entries) * 5_000;
+  }, notebook.summaries.reduce((sum, { text }) => sum + text.length + 20, 0));
+  return characters + pictureCount(entries) * tokensPerPicture;
 }
 
 function pictureCount(entries: Entry[]): number {
@@ -133,40 +149,10 @@ function pictureCount(entries: Entry[]): number {
   }, 0);
 }
 
-function page({ page, picture }: PagePicture): [Anthropic.TextBlockParam, Anthropic.ImageBlockParam] {
+export function page({ page, picture }: PagePicture): [Anthropic.TextBlockParam, Anthropic.ImageBlockParam] {
   return [{ type: "text", text: `Page ${page}:` }, image(picture)];
 }
 
 function image(data: string): Anthropic.ImageBlockParam {
   return { type: "image", source: { type: "base64", media_type: "image/jpeg", data } };
-}
-
-function pagePicture(value: unknown): PagePicture {
-  const { page, picture } = record(value);
-  return { page: pageNumber(page), picture: jpeg(picture) };
-}
-
-function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new InvalidConversation();
-  return value as Record<string, unknown>;
-}
-
-function list(value: unknown): unknown[] {
-  if (!Array.isArray(value)) throw new InvalidConversation();
-  return value;
-}
-
-function text(value: unknown): string {
-  if (typeof value !== "string") throw new InvalidConversation();
-  return value;
-}
-
-function pageNumber(value: unknown): number {
-  if (!Number.isInteger(value) || (value as number) < 1) throw new InvalidConversation();
-  return value as number;
-}
-
-function jpeg(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new InvalidConversation();
-  return value;
 }

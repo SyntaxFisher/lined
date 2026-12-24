@@ -11,8 +11,9 @@ program that runs its TypeScript directly, without a build. Its only dependency 
 | `GET /healthz` | Whether the server runs |
 | `GET /v1/account` | The quota of the account: the share of the month's budget that is left and when it starts anew |
 | `POST /v1/answers` | Takes a conversation and streams what the AI says next as server-sent events: `text` with the next piece, `calculating` when it begins to run code, `picture` with a diagram, then `done`, or `error` |
+| `POST /v1/summaries` | Takes up to eight pages of a notebook as pictures and returns what each is about, for the app's work in the background |
 
-A conversation is the title and page count of the notebook and a list of entries: the `passage` that
+A conversation is the title and page count of the notebook, the summaries of its pages as far as there are any, and a list of entries: the `passage` that
 was circled, each `answer` as it was handed out, the `results` of its calls, and each `question`.
 The server remembers nothing between requests. `done` holds the quota, the answer in the model's own
 form for sending it back, the sandbox it calculated in, and its calls: `view_pages` and
@@ -35,13 +36,16 @@ A request is let through only if the account and the whole server can still pay 
 expensive. That amount is set aside until the real cost is known, so requests at the same time
 cannot overspend. A model that calculates for long can cost a little more than was set aside. Costs come from the token counts of the API and the prices in
 `src/pricing.ts`, which have to be kept up to date by hand. An answer the app no longer waits for is
-read to its end, because only then is its cost known. Budgets start anew with each calendar month in UTC.
+read to its end, because only then is its cost known.
+
+Summaries give way to answers: they run one request at a time, beside those for answers, and stop once
+three quarters of the account's month are spent. Budgets start anew with each calendar month in UTC.
 
 As a second limit, set a spend limit on the API key's workspace at the provider.
 
 ## Privacy
 
-Conversations pass through memory and are neither stored nor logged. The database holds
+Conversations and pages pass through memory and are neither stored nor logged. The database holds
 sums per account and month. The log has a line per request with the account's number, the cost and
 the duration. Diagrams are deleted at the provider as soon as they are fetched. The provider keeps requests under its own terms, normally for up to 30 days, and the files of the sandbox as well.
 
@@ -64,7 +68,8 @@ the machine it runs on, which is enough for the simulator.
 | --- | --- | --- |
 | `LINED_HOST`, `LINED_PORT` | `127.0.0.1`, `8787` | Where the server listens |
 | `LINED_PUBLIC_URL` | the local address | The address in access links |
-| `LINED_MODEL` | `claude-haiku-5-5` | The model; its price has to be listed |
+| `LINED_MODEL` | `claude-haiku-5-5` | The model that answers; its price has to be listed |
+| `LINED_BACKGROUND_MODEL` | `claude-haiku-5-5` | The model that summarizes pages, which should be a cheap one; its price has to be listed |
 | `LINED_MONTHLY_BUDGET` | `20` | What all accounts together may spend per month, in dollars |
 | `STATE_DIRECTORY` | `state` | The folder of the database |
 

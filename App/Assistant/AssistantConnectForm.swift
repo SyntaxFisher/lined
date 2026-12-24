@@ -7,8 +7,6 @@ struct AssistantConnectForm: View {
     @State private var isConnecting = false
     @State private var failure: String?
 
-    static let privacyNote = "When you ask the AI, what you circle, its page and other pages of that notebook the AI needs are sent through the server of your access link to Claude by Anthropic, which may keep them for up to 30 days. Nothing is sent until you ask."
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -49,5 +47,16 @@ struct AssistantConnectForm: View {
             }
             isConnecting = false
         }
+    }
+}
+
+/// Says what is sent where, as the reader has set it.
+struct AssistantPrivacyNote: View {
+    @Environment(AssistantModel.self) private var assistant
+
+    var body: some View {
+        Text(assistant.worksInBackground
+            ? "The pages of all your notebooks, and what you ask about, are sent through the server of your access link to Claude by Anthropic, which may keep them for up to 30 days."
+            : "When you ask the AI, what you circle, its page and other pages of that notebook the AI needs are sent through the server of your access link to Claude by Anthropic, which may keep them for up to 30 days. Nothing is sent until you ask.")
     }
 }

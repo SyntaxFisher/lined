@@ -4,7 +4,7 @@ import Testing
 
 struct AssistantConversationTests {
     private var conversation = AssistantConversation(
-        notebookTitle: "Analysis", pageCount: 9, region: Data([1]), page: AssistantPage(page: 7, picture: Data([2]))
+        notebookTitle: "Analysis", pageCount: 9, summaries: [AssistantPageSummary(page: 3, text: "Limits")], region: Data([1]), page: AssistantPage(page: 7, picture: Data([2]))
     )
     private let call = AssistantCall(id: "a", request: .viewPages([3]))
 
@@ -29,7 +29,7 @@ struct AssistantConversationTests {
         {"kind":"results","results":[{"call":"a","pages":[{"page":3,"picture":"Aw=="}],"text":"found"}]},\
         {"content":"[2]","kind":"answer"},\
         {"kind":"question","text":"Why?"}],\
-        "notebook":{"pageCount":9,"title":"Analysis"}}
+        "notebook":{"pageCount":9,"summaries":[{"page":3,"text":"Limits"}],"title":"Analysis"}}
         """)
     }
 
